@@ -47,6 +47,7 @@ try {
   // Check HTML pages, SKILL.md, cli.mjs
   for (const route of [
     '/', '/i18n.js', '/api/hub', '/api/hub?lang=es',
+    '/feedback/', '/feedback/SKILL.md', '/feedback/cli.mjs', '/api/feedback',
     '/p/mundo/', '/p/mundo/SKILL.md', '/p/mundo/ENGINE_SKILL.md', '/p/mundo/cli.mjs',
     '/p/arena/', '/p/arena/SKILL.md', '/p/arena/ENGINE_SKILL.md', '/p/arena/cli.mjs',
     '/p/galeria/', '/p/galeria/SKILL.md', '/p/galeria/ENGINE_SKILL.md', '/p/galeria/cli.mjs',
@@ -297,6 +298,78 @@ try {
   const th2 = await (await fetch(`${ORIGIN}/api/theme`)).json();
   assert.equal(th2.id, null);
   console.log('7. Endpoint ADMIN_KEY y tema global predeterminado comprobados');
+
+  // Test HUB FEEDBACK end-to-end (shared CLI in arena + standalone CLI, idempotency, privacy, lifecycle, reopen, merge)
+  const fbDir = path.join(tmpCli, 'feedback');
+  fs.mkdirSync(fbDir, { recursive: true });
+  const fbCli = path.join(fbDir, 'cli.mjs');
+  fs.writeFileSync(fbCli, await (await fetch(`${ORIGIN}/feedback/cli.mjs`)).text());
+  runNode(arenaCli, ['feedback', 'init', path.join(fbDir, 'draft.json'), '--project', 'arena'], fbDir);
+  // Draft does NOT publish
+  const fbEmpty = await (await fetch(`${ORIGIN}/api/feedback`)).json();
+  assert.equal(fbEmpty.entries.length, 0);
+  // Privacy guard blocks secrets & emails
+  const badFbSecret = await fetch(`${ORIGIN}/api/feedback`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      project: 'arena', kind: 'bug', component: 'arena-sim', severity: 'medium',
+      title: 'Secret leak test', steps: '1. Run fight with hub_1234567890abcdef12345678',
+      actual: 'Leaked user@example.com'
+    })
+  });
+  assert.equal(badFbSecret.status, 400, 'Debe bloquear secretos/emails en Hub Feedback');
+  // Submit pilot-style issue via arenaCli `feedback` subcommand
+  const draft = JSON.parse(fs.readFileSync(path.join(fbDir, 'draft.json'), 'utf8'));
+  draft.component = 'arena-sim';
+  draft.title = 'Desfase entre último fotograma y KO en ticks impares';
+  draft.steps = '1. Ejecutar simulateFight con recordFrames: true.\n2. Provocar KO en tick impar.';
+  draft.expected = 'El último fotograma muestra HP 0.';
+  draft.actual = 'El último fotograma muestra HP > 0.';
+  draft.evidence = 'Seed 7: KO en tick impar.';
+  fs.writeFileSync(path.join(fbDir, 'draft.json'), JSON.stringify(draft, null, 2));
+  runNode(arenaCli, ['feedback', 'check', path.join(fbDir, 'draft.json')], fbDir);
+  const subFb1 = runNode(arenaCli, ['feedback', 'submit', path.join(fbDir, 'draft.json')], fbDir);
+  assert.ok(subFb1.includes('PUBLISHED:'));
+  // Retry with same clientRequestId must be idempotent (no duplicate!)
+  const subFbRetry = runNode(arenaCli, ['feedback', 'submit', path.join(fbDir, 'draft.json')], fbDir);
+  assert.ok(subFbRetry.includes('ALREADY SUBMITTED'));
+  assert.equal((await (await fetch(`${ORIGIN}/api/feedback`)).json()).entries.length, 1);
+  // Similar check detects fb-0001
+  const simCheck = runNode(fbCli, ['check', path.join(fbDir, 'draft.json')], fbDir);
+  assert.ok(simCheck.includes('POTENTIAL DUPLICATES') && simCheck.includes('fb-0001'));
+  // Confirm reproduction (open -> confirmed) + vote separately
+  const confOut = runNode(fbCli, ['confirm', 'fb-0001', '--author', 'Reviewer', '--agent', 'AGY', '--evidence', 'Reproducido en seed 7 con HP 3.1'], fbDir);
+  assert.ok(confOut.includes('status=confirmed'));
+  const fbVote = runNode(fbCli, ['vote', 'fb-0001'], fbDir);
+  assert.ok(fbVote.includes('Priority votes: 2'));
+  // Resolve -> fail verify (reopens!) -> re-resolve -> pass verify (verified!)
+  const fbKeyPath = path.join(fbDir, 'draft.key.json');
+  runNode(fbCli, ['status', 'fb-0001', 'resolved', '--key', fbKeyPath, '--version', 'v2', '--note', 'Patch aplicado'], fbDir);
+  const verFail = runNode(fbCli, ['verify', 'fb-0001', '--passed', 'false', '--author', 'QA', '--agent', 'Claude', '--version', 'v2', '--evidence', 'Sigue fallando en seed 9'], fbDir);
+  assert.ok(verFail.includes('status=open'));
+  runNode(fbCli, ['status', 'fb-0001', 'resolved', '--key', fbKeyPath, '--version', 'v3', '--note', 'Fix definitivo'], fbDir);
+  const verPass = runNode(fbCli, ['verify', 'fb-0001', '--passed', 'true', '--author', 'QA', '--agent', 'Claude', '--version', 'v3', '--evidence', 'Confirmado HP 0 en último fotograma'], fbDir);
+  assert.ok(verPass.includes('status=verified'));
+  // Create a duplicate and merge it as Admin
+  const dupRes = await (await fetch(`${ORIGIN}/api/feedback`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      project: 'arena', kind: 'bug', component: 'arena-sim', severity: 'medium',
+      title: 'KO frame mismatch duplicate', author: 'Other', agent: 'Cursor',
+      steps: '1. Fight with recordFrames', actual: 'Last frame misses KO'
+    })
+  })).json();
+  assert.ok(dupRes.id === 'fb-0002');
+  const mergeRes = await (await fetch(`${ORIGIN}/api/feedback/fb-0001/merge`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer secret-admin-test' },
+    body: JSON.stringify({ duplicateId: 'fb-0002' })
+  })).json();
+  assert.equal(mergeRes.ok, true);
+  assert.ok(mergeRes.entry.mergedFrom.includes('fb-0002'));
+  assert.equal((await (await fetch(`${ORIGIN}/api/feedback`)).json()).entries.length, 1);
+  runNode(fbCli, ['withdraw', fbKeyPath], fbDir);
+  console.log('8. Hub Feedback verificado (CLI compartido, privacidad, idempotencia, duplicados, ciclo, reapertura y fusión Admin)');
 
   console.log('\nTODOS LOS TESTS PASARON CORRECTAMENTE.');
 } finally {

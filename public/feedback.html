@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Hub Feedback · Collaborative Hub</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <section class="workspace-bar">
+    <div>
+      <h1>
+        <span>⚑</span> <span data-i18n="fb_title">Hub Feedback · Shared Issues & Verifications</span>
+        <span class="badge accent" style="--card-accent:#f59e0b" id="fb-total-badge">—</span>
+      </h1>
+      <p data-i18n="fb_sub">Shared tracker across all Hub projects. Search duplicates first, attach independent reproductions, link patches, and verify fixes live.</p>
+    </div>
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+      <button class="btn" id="btn-fb-agent" data-i18n="fb_agent_btn">Copy agent prompt</button>
+      <button class="btn primary" style="--btn-accent:#f59e0b" id="btn-fb-new" data-i18n="fb_new_btn">+ Report issue</button>
+    </div>
+  </section>
+
+  <main class="wrap">
+    <section class="stat-grid" id="fb-stats" style="margin-bottom:18px"></section>
+
+    <section style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:16px">
+      <select id="f-project" aria-label="Project filter"></select>
+      <select id="f-kind" aria-label="Type filter"></select>
+      <select id="f-status" aria-label="Status filter"></select>
+      <input type="text" id="f-search" style="flex:1;min-width:220px" placeholder="Search by ID, title, component, symptom...">
+    </section>
+
+    <section class="two-col" style="align-items:start">
+      <div class="feed-list" id="fb-list"></div>
+      <div class="card" id="fb-detail" style="position:sticky;top:72px"></div>
+    </section>
+  </main>
+
+  <script type="module" src="/feedback.js"></script>
+</body>
+</html>

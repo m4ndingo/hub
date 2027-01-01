@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { URL } from 'node:url';
 import { PROJECTS, PROJECT_MAP, ROOT_DIR, initAllStores, readProjectCli, readProjectDoc, readProjectSkill } from './lib/registry.js';
+import { initFeedbackStore, handleFeedbackApi, readFeedbackCli, readFeedbackSkill } from './lib/feedback.js';
 import { createEntry, deleteEntry, findEntry, loadProjectStore, stripPrivate, updateEntry, verifyEntryKey, DATA_DIR } from './lib/store.js';
 import { getBearerToken, getClientIp, isAdminRequest, normalizeAgentName, rateLimit, readJsonBody } from './lib/security.js';
 
@@ -176,6 +177,7 @@ function buildHubSummary(origin, lang = 'en') {
 }
 
 initAllStores();
+initFeedbackStore();
 
 const server = http.createServer(async (req, res) => {
   const t0 = performance.now();
@@ -216,6 +218,32 @@ const server = http.createServer(async (req, res) => {
     if (method === 'GET' && pathname === '/api/hub') {
       const lang = parsed.searchParams.get('lang') === 'es' ? 'es' : 'en';
       return sendJson(res, 200, buildHubSummary(origin, lang));
+    }
+
+    // Hub Feedback pages, SKILL.md, cli.mjs, and API
+    if (method === 'GET' && (pathname === '/feedback' || pathname === '/feedback/' || pathname === '/feedback/index.html')) {
+      return serveFile(res, path.join(PUBLIC_DIR, 'feedback.html'));
+    }
+    if (method === 'GET' && pathname === '/feedback/SKILL.md') {
+      return send(res, 200, readFeedbackSkill(origin), 'text/markdown; charset=utf-8', { 'Cache-Control': 'no-cache' });
+    }
+    if (method === 'GET' && pathname === '/feedback/cli.mjs') {
+      return send(res, 200, readFeedbackCli(origin), 'application/javascript; charset=utf-8', {
+        'Content-Disposition': 'inline; filename="feedback-cli.mjs"',
+        'Cache-Control': 'no-cache'
+      });
+    }
+    if (pathname === '/api/feedback' || pathname.startsWith('/api/feedback/')) {
+      const rest = pathname === '/api/feedback' ? '' : pathname.slice('/api/feedback/'.length);
+      const handled = await handleFeedbackApi({
+        req, res, method, rest, parsed, origin,
+        sendJson: (status, data, extra) => sendJson(res, status, data, extra),
+        readJsonBody,
+        ip: getClientIp(req),
+        rateLimit
+      });
+      if (handled) return;
+      return sendJson(res, 404, { ok: false, error: 'Feedback endpoint not found.' });
     }
 
     // Shared browser modules (e.g. /shared/arena-sim.js)

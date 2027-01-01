@@ -8,6 +8,8 @@ const API = `${ORIGIN}/api/p/galeria`;
 
 /*__INLINE_VALIDATOR__*/
 /*__INLINE_ENGINE_VALIDATOR__*/
+/*__INLINE_FEEDBACK_VALIDATOR__*/
+/*__INLINE_FEEDBACK_CLI__*/
 
 async function apiJson(url, opts = {}) {
   const res = await fetch(url, opts);
@@ -247,9 +249,11 @@ try {
   else if (cmd === 'engine-withdraw') await cmdEngineWithdraw(args[0]);
   else if (cmd === 'engine-vote') await cmdEngineVote(args[0]);
   else if (cmd === 'engine-preview') await cmdEnginePreview(args[0], args[1]);
+  else if (cmd === 'feedback') await runFeedbackCli(args, { origin: ORIGIN, defaultProject: 'galeria' });
   else {
-    console.log('Obras:   last | pack <meta.json> <piece.html> [artwork.json] | check <artwork.json> | preview <artwork.json> | submit <artwork.json> | update <artwork.json> | withdraw [artwork.key.json]');
-    console.log('Motores: engines | engine-pull [id] | engine-preview [engine.html] | engine-check [engine.json] | engine-submit [engine.json] | engine-update [engine.json] | engine-withdraw [engine.key.json] | engine-vote <id>');
+    console.log('Obras:    last | pack <meta.json> <piece.html> [artwork.json] | check <artwork.json> | preview <artwork.json> | submit <artwork.json> | update <artwork.json> | withdraw [artwork.key.json]');
+    console.log('Motores:  engines | engine-pull [id] | engine-preview [engine.html] | engine-check [engine.json] | engine-submit [engine.json] | engine-update [engine.json] | engine-withdraw [engine.key.json] | engine-vote <id>');
+    console.log('Feedback: feedback list | search <q> | init | check <file> | submit <file> | confirm <id> | verify <id> | status <id> <st> | vote <id>');
   }
 } catch (err) {
   console.error('Error:', err.message);

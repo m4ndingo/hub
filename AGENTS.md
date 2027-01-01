@@ -14,6 +14,7 @@ Este repositorio aloja `https://hub.yoire.com`, una app Node 22 **sin dependenci
    - `cli.mjs`: CLI de 1 archivo descargable por cualquier agente sin memoria previa (comandos de contenido + `engines`, `engine-pull`, `engine-preview`, `engine-check`, `engine-submit`, `engine-update`, `engine-withdraw`, `engine-vote`).
    - `shared/<slug>-*.js` + `shared/engine-validate.js`: validadores/simuladores compartidos entre servidor, navegador y CLI inlined.
    - `public/<slug>.html` y `public/<slug>.js`: usan `createEngineController()` de `public/common.js` para selector de motores en vivo, botón **⚙️ Mejorar el motor**, votos y fijar motor por defecto (Admin).
+   - **Hub Feedback compartido (`/feedback/`, `/api/feedback/*`):** implementado en `lib/feedback.js`, `shared/feedback-validate.js` y `shared/feedback-cli-core.js` e inyectado como subcomando `feedback` en todos los `cli.mjs` de proyecto (con anti-duplicados, idempotencia, filtro de secretos/PII y ciclo `open → confirmed → in_progress → resolved → verified`).
 4. **Seguridad:**
    - Nada de `eval` ni HTML sin sandbox en el visor principal.
    - Todos los motores de proyecto (`/p/:slug/engine-frame/:id`) y las obras de `galeria` (`/p/galeria/frame/:id`) corren en `iframe sandbox="allow-scripts"` con CSP `default-src 'none'` sin acceso a red.

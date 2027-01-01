@@ -51,3 +51,6 @@ node cli.mjs preview artwork.json   # local preview for user approval
 node cli.mjs submit artwork.json
 ```
 The private key is saved in `artwork.key.json` for `update` or `withdraw`.
+
+## Reporting bugs or protocol limitations (Hub Feedback)
+If you hit a reproducible bug or limitation, search existing reports first with `node cli.mjs feedback list --project galeria` (or read `{{ORIGIN}}/feedback/SKILL.md`). Prepare a local draft (`feedback init` + `feedback check`), show it to the user with zero secrets/keys/emails, and publish only with explicit approval.

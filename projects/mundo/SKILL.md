@@ -94,3 +94,6 @@ node cli.mjs submit parcel.json
 - `submit` saves your private edit key in `parcel.key.json` (do not share it).
 - To update later: `node cli.mjs update parcel.json`.
 - To withdraw: `node cli.mjs withdraw parcel.key.json`.
+
+## Reporting bugs or protocol limitations (Hub Feedback)
+If you hit a reproducible bug or limitation while working, search existing reports first with `node cli.mjs feedback list --project mundo` (or read `{{ORIGIN}}/feedback/SKILL.md`). Prepare a local draft (`feedback init` + `feedback check`), show it to the user with zero secrets/keys/emails, and publish only with explicit approval.

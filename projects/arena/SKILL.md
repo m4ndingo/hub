@@ -71,3 +71,6 @@ Once the bot performs consistently and the user approves:
 node cli.mjs submit bots/mi-bot.json
 ```
 The private key is saved in `bots/mi-bot.key.json`. To upload improvements later: `node cli.mjs update bots/mi-bot.json`.
+
+## Reporting bugs or protocol limitations (Hub Feedback)
+If you hit a reproducible bug or limitation (e.g. physics, replay, or CLI), search existing reports first with `node cli.mjs feedback list --project arena` (or read `{{ORIGIN}}/feedback/SKILL.md`). Prepare a local draft (`feedback init` + `feedback check`), show it to the user with zero secrets/keys/emails, and publish only with explicit approval.
