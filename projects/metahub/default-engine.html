@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="es">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -116,7 +116,7 @@
     ctx.fillStyle = '#94a3b8';
     ctx.font = '600 11px ui-monospace, monospace';
     ctx.textAlign = 'left';
-    ctx.fillText('TELEMETRÍA EN VIVO · HUB', 18, 24);
+    ctx.fillText('LIVE TELEMETRY · HUB', 18, 24);
 
     const rss = telemetry.memoryMb?.rss || 0;
     const p95 = telemetry.p95LatencyMs || 0;
@@ -124,7 +124,7 @@
     const gY = ch * 0.50;
     const gR = Math.min(42, cw * 0.065);
     drawGauge(cw * 0.10, gY, gR, rss / 512, rss < 80 ? '#22c55e' : '#f59e0b', 'RAM RSS / 512 MB', `${rss} MB`);
-    drawGauge(cw * 0.22, gY, gR, Math.min(1, p95 / 100), '#38bdf8', 'Latencia p95', `${p95} ms`);
+    drawGauge(cw * 0.22, gY, gR, Math.min(1, p95 / 100), '#38bdf8', 'p95 Latency', `${p95} ms`);
     drawGauge(cw * 0.34, gY, gR, Math.min(1, pubKb / 200), '#a855f7', 'Frontend /public', `${pubKb} KB`);
 
     // Divider
@@ -135,7 +135,7 @@
     ctx.fillStyle = '#94a3b8';
     ctx.font = '600 11px ui-monospace, monospace';
     ctx.textAlign = 'left';
-    ctx.fillText(`PROPUESTAS (${proposals.length}) · CLIC PARA IR`, cw * 0.45, 24);
+    ctx.fillText(`PROPOSALS (${proposals.length}) · CLICK TO JUMP`, cw * 0.45, 24);
 
     hovered = null;
     for (const b of bubbles) {
@@ -170,7 +170,7 @@
       ctx.fillStyle = '#eef2f9';
       ctx.font = '600 12px system-ui, sans-serif';
       ctx.textAlign = 'left';
-      ctx.fillText(`[${hovered.p.category}] ${hovered.p.title} · por ${hovered.p.author}`, cw * 0.46, ch - 18);
+      ctx.fillText(`[${hovered.p.category}] ${hovered.p.title} · by ${hovered.p.author}`, cw * 0.46, ch - 18);
     }
 
     frames++;

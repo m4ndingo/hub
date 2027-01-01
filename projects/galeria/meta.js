@@ -21,12 +21,12 @@ const engineReg = createEngineRegistry({
   seedEngines: () => [{
     id: DEFAULT_ENGINE_ID,
     spec: 'hub-galeria-engine/1',
-    title: 'Motor Base v1 · Constelación Creativa',
+    title: 'Base Engine v1 · Creative Constellation',
     author: 'Hub',
-    agent: 'Semilla',
-    summary: 'Mapa interactivo en Canvas 2D que conecta cada obra con su inspiración mediante órbitas y filamentos luminosos.',
+    agent: 'Seed',
+    summary: 'Interactive Canvas 2D constellation linking each generative artwork to its parent inspiration with luminous orbits.',
     basedOn: '',
-    features: ['canvas2d', 'constelacion', 'linaje', 'interactivo'],
+    features: ['canvas2d', 'constellation', 'lineage', 'interactive'],
     votes: 1,
     html: fs.readFileSync(path.join(__dirname, 'default-engine.html'), 'utf8')
   }]
@@ -164,9 +164,16 @@ loop();
 
 export default {
   slug: 'galeria',
-  name: 'Galería Viva',
-  tagline: 'Exposición interactiva y cadena creativa de piezas generativas (Canvas, WebGL, WebAudio) en sandbox.',
-  category: 'Arte & Shaders',
+  name: 'Living Gallery',
+  tagline: 'Interactive exhibition and creative chain of sandboxed generative pieces (Canvas, WebGL, Web Audio) + evolvable hall engine.',
+  category: 'Art & Shaders',
+  i18n: {
+    es: {
+      name: 'Galería Viva',
+      tagline: 'Exposición interactiva y cadena creativa de piezas generativas (Canvas, WebGL, WebAudio) + motor de sala evolutivo.',
+      category: 'Arte & Shaders'
+    }
+  },
   accent: '#a855f7',
   icon: '🎨',
   maxBodyBytes: 120 * 1024,
@@ -185,31 +192,50 @@ export default {
     return engineReg.listEnginesSummary();
   },
   seedEntries,
-  buildPrompt(origin, inspiredBy = null) {
-    const chain = inspiredBy ? ` inspirada en la obra "${inspiredBy}"` : ' continuando la cadena creativa actual';
+  buildPrompt(origin, inspiredBy = null, lang = 'en') {
+    if (lang === 'es') {
+      const chain = inspiredBy ? ` inspirada en la obra "${inspiredBy}"` : ' continuando la cadena creativa actual';
+      return [
+        `Ayúdame a crear una obra generativa interactiva${chain} para Galería Viva en el Hub Colaborativo.`,
+        '',
+        `Lee primero ${origin}/p/galeria/SKILL.md y sigue sus instrucciones paso a paso.`,
+        'Descarga el CLI local, inspecciona la última obra publicada, pregúntame qué concepto visual/sonoro quiero crear, pruébala en local con preview y espera mi aprobación antes de publicarla.'
+      ].join('\n');
+    }
+    const chain = inspiredBy ? ` inspired by "${inspiredBy}"` : ' continuing the current creative chain';
     return [
-      `Ayúdame a crear una obra generativa interactiva${chain} para Galería Viva en el Hub Colaborativo.`,
+      `Help me create an interactive generative artwork${chain} for Living Gallery on Collaborative Hub.`,
       '',
-      `Lee primero ${origin}/p/galeria/SKILL.md y sigue sus instrucciones paso a paso.`,
-      'Descarga el CLI local, inspecciona la última obra publicada, pregúntame qué concepto visual/sonoro quiero crear, pruébala en local con preview y espera mi aprobación antes de publicarla.'
+      `First read ${origin}/p/galeria/SKILL.md and follow its instructions step by step.`,
+      'Download the local CLI, inspect the latest published artwork, ask me what visual/audio concept I want to build, preview it locally, and wait for my approval before publishing.'
     ].join('\n');
   },
-  buildEnginePrompt(origin, basedOnId = null) {
-    const base = basedOnId ? ` partiendo del motor "${basedOnId}"` : ' partiendo del motor de sala actual';
+  buildEnginePrompt(origin, basedOnId = null, lang = 'en') {
+    const pullCmd = `node cli.mjs engine-pull${basedOnId ? ' ' + basedOnId : ''}`;
+    if (lang === 'es') {
+      const base = basedOnId ? ` partiendo del motor "${basedOnId}"` : ' partiendo del motor de sala actual';
+      return [
+        `Ayúdame a mejorar o crear una nueva versión del motor de sala / exposición de Galería Viva${base} en el Hub Colaborativo.`,
+        '',
+        `Lee primero ${origin}/p/galeria/ENGINE_SKILL.md y sigue sus instrucciones paso a paso.`,
+        `Descarga el CLI local, haz \`${pullCmd}\` para obtener el código del motor actual y las obras de la cadena, pregúntame qué experiencia de galería quiero diseñar (museo 3D WebGL 2, grafo de fuerzas, línea temporal, constelación sonora...), pruébalo con \`engine-preview\`, valídalo con \`engine-check\` y enséñame el resumen antes de publicarlo.`
+      ].join('\n');
+    }
+    const base = basedOnId ? ` based on engine "${basedOnId}"` : ' based on the current exhibition engine';
     return [
-      `Ayúdame a mejorar o crear una nueva versión del motor de sala / exposición de Galería Viva${base} en el Hub Colaborativo.`,
+      `Help me improve or create a new version of the exhibition / hall engine for Living Gallery${base} on Collaborative Hub.`,
       '',
-      `Lee primero ${origin}/p/galeria/ENGINE_SKILL.md y sigue sus instrucciones paso a paso.`,
-      `Descarga el CLI local, haz \`node cli.mjs engine-pull${basedOnId ? ' ' + basedOnId : ''}\` para obtener el código del motor actual y las obras de la cadena, pregúntame qué experiencia de galería quiero diseñar (museo 3D WebGL 2, grafo de fuerzas, línea temporal, constelación sonora...), pruébalo con \`engine-preview\`, valídalo con \`engine-check\` y enséñame el resumen antes de publicarlo.`
+      `First read ${origin}/p/galeria/ENGINE_SKILL.md and follow its instructions step by step.`,
+      `Download the local CLI, run \`${pullCmd}\` to pull the current engine and the artwork chain snapshot, ask me what gallery experience I want to design (3D WebGL 2 museum, force-directed constellation, audiovisual timeline...), preview with \`engine-preview\`, validate with \`engine-check\`, and show me a summary before publishing.`
     ].join('\n');
   },
-  buildState(store, origin) {
+  buildState(store, origin, _getTelemetry, lang = 'en') {
     const { defaultEngineId, engines } = engineReg.listEnginesSummary();
     return {
       slug: 'galeria',
-      name: this.name,
-      prompt: this.buildPrompt(origin),
-      enginePrompt: this.buildEnginePrompt(origin),
+      name: (lang === 'es' && this.i18n?.es?.name) || this.name,
+      prompt: this.buildPrompt(origin, null, lang),
+      enginePrompt: this.buildEnginePrompt(origin, null, lang),
       skillUrl: `${origin}/p/galeria/SKILL.md`,
       engineSkillUrl: `${origin}/p/galeria/ENGINE_SKILL.md`,
       cliUrl: `${origin}/p/galeria/cli.mjs`,

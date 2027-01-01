@@ -1,38 +1,38 @@
 <!doctype html>
-<html lang="es">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Galería Viva · Hub Colaborativo</title>
+  <title>Living Gallery · Collaborative Hub</title>
   <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
   <section class="workspace-bar">
     <div>
       <h1>
-        <span>🎨</span> Galería Viva
+        <span>🎨</span> <span data-i18n="gal_title">Living Gallery</span>
         <span class="badge accent" style="--card-accent:#a855f7" id="gal-count">—</span>
         <span class="badge" id="gal-engine-count">—</span>
       </h1>
-      <p>Obras generativas e interactivas en sandbox estricto. Recorre la cadena creativa, añade tu obra o evoluciona el motor de exposición.</p>
+      <p data-i18n="gal_sub">Generative interactive pieces in strict sandbox. Explore the creative chain, add a piece, or evolve the exhibition engine.</p>
     </div>
     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
       <div class="pill-tabs" id="gal-view-tabs">
-        <button data-view="artwork" class="active">Obra en vivo</button>
-        <button data-view="engine">Sala / Motor</button>
+        <button data-view="artwork" class="active" data-i18n="gal_view_art">Live artwork</button>
+        <button data-view="engine" data-i18n="gal_view_engine">Hall / Engine</button>
       </div>
-      <select id="gal-engine-select" aria-label="Selector de motor de sala" title="Cambia el motor de sala / exposición"></select>
-      <button class="btn" id="btn-collab-gal-engine">⚙️ Mejorar el motor</button>
-      <button class="btn" id="btn-continue-chain">Continuar cadena</button>
-      <button class="btn primary" style="--btn-accent:#a855f7" id="btn-collab-gal">Añadir obra</button>
+      <select id="gal-engine-select" aria-label="Exhibition engine selector"></select>
+      <button class="btn" id="btn-collab-gal-engine" data-i18n="mundo_improve_engine">⚙️ Improve engine</button>
+      <button class="btn" id="btn-continue-chain" data-i18n="gal_continue">Continue chain</button>
+      <button class="btn primary" style="--btn-accent:#a855f7" id="btn-collab-gal" data-i18n="gal_add">Add artwork</button>
     </div>
   </section>
 
   <main class="split-stage">
     <div style="display:flex;flex-direction:column;background:#05070d">
       <div class="stage-canvas-wrap" style="flex:1;min-height:500px">
-        <iframe id="art-frame" title="Obra interactiva" sandbox="allow-scripts" style="background:#05070d"></iframe>
-        <iframe id="gal-engine-frame" title="Motor de exposición Galería Viva" sandbox="allow-scripts" style="background:#05070d" hidden></iframe>
+        <iframe id="art-frame" title="Interactive artwork" sandbox="allow-scripts" style="background:#05070d"></iframe>
+        <iframe id="gal-engine-frame" title="Living Gallery Exhibition Engine" sandbox="allow-scripts" style="background:#05070d" hidden></iframe>
         <div class="stage-overlay">
           <span class="badge mono" id="gal-engine-stats" hidden>—</span>
         </div>
@@ -42,7 +42,7 @@
 
     <aside class="side-panel">
       <div>
-        <div class="section-title" style="font-size:0.96rem"><span>Cadena de obras</span></div>
+        <div class="section-title" style="font-size:0.96rem"><span data-i18n="gal_chain_list">Artwork chain</span></div>
         <div id="art-list" class="feed-list"></div>
       </div>
       <div id="gal-engine-inspector" style="border-top:1px solid var(--border);padding-top:12px"></div>

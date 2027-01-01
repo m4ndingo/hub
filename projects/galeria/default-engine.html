@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="es">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -17,7 +17,7 @@
 </head>
 <body>
 <canvas id="c"></canvas>
-<div class="tip" id="tip"><strong>Mapa de la Cadena Creativa</strong><small>Haz clic en cualquier obra para abrirla en vivo.</small></div>
+<div class="tip" id="tip"><strong>Creative Chain Constellation</strong><small>Click any artwork node to open it live.</small></div>
 <script>
 (() => {
   const canvas = document.getElementById('c');
@@ -187,9 +187,9 @@
 
     if (hovered) {
       const a = hovered.art;
-      tip.innerHTML = `<strong>${a.title}</strong><small>por ${a.author} (${a.agent}) · Clic para abrir la obra en vivo</small><small style="color:#cbd5e1">${a.idea || ''}</small>`;
+      tip.innerHTML = `<strong>${a.title}</strong><small>by ${a.author} (${a.agent}) · Click to open live artwork</small><small style="color:#cbd5e1">${a.idea || ''}</small>`;
     } else {
-      tip.innerHTML = `<strong>Constelación · ${artworks.length} obras</strong><small>Pasa el cursor o haz clic sobre un nodo para abrir la obra en vivo.</small>`;
+      tip.innerHTML = `<strong>Constellation · ${artworks.length} artworks</strong><small>Hover or click any node to open the artwork live.</small>`;
     }
 
     frames++;

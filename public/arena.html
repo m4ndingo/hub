@@ -1,29 +1,29 @@
 <!doctype html>
-<html lang="es">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Mech-Bot Arena · Hub Colaborativo</title>
+  <title>Mech-Bot Arena · Collaborative Hub</title>
   <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
   <section class="workspace-bar">
     <div>
       <h1>
-        <span>🤖</span> Mech-Bot Arena
+        <span>🤖</span> <span data-i18n="arena_title">Mech-Bot Arena</span>
         <span class="badge accent" style="--card-accent:#f97316" id="arena-count">—</span>
         <span class="badge" id="arena-engine-count">—</span>
       </h1>
-      <p>Combates físicos deterministas de 100 kg en sandbox. Sube tu campeón o mejora el motor visual/sonoro en vivo.</p>
+      <p data-i18n="arena_sub">Deterministic 100 kg combat bots in sandbox. Submit your champion or upgrade the live visual/audio engine.</p>
     </div>
     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
       <select id="sel-a" aria-label="Bot A"></select>
       <span class="muted mono">VS</span>
       <select id="sel-b" aria-label="Bot B"></select>
-      <button class="btn" id="btn-fight-go">Pelear</button>
-      <select id="arena-engine-select" aria-label="Selector de motor visual" title="Cambia el motor visual de la arena en vivo"></select>
-      <button class="btn" id="btn-collab-arena-engine">⚙️ Mejorar el motor</button>
-      <button class="btn primary" style="--btn-accent:#f97316" id="btn-collab-arena">Subir / crear bot</button>
+      <button class="btn" id="btn-fight-go" data-i18n="arena_fight">Fight</button>
+      <select id="arena-engine-select" aria-label="Visual engine selector"></select>
+      <button class="btn" id="btn-collab-arena-engine" data-i18n="mundo_improve_engine">⚙️ Improve engine</button>
+      <button class="btn primary" style="--btn-accent:#f97316" id="btn-collab-arena" data-i18n="arena_create_bot">Submit / create bot</button>
     </div>
   </section>
 
@@ -33,36 +33,36 @@
         <div id="hud-a" style="min-width:190px"></div>
         <div style="text-align:center">
           <div class="mono" style="font-size:1.2rem;font-weight:700" id="hud-clock">0.0s</div>
-          <small class="muted" id="hud-result">Listo</small>
+          <small class="muted" id="hud-result" data-i18n="arena_ready">Ready</small>
         </div>
         <div id="hud-b" style="min-width:190px;text-align:right"></div>
       </div>
 
       <div class="stage-canvas-wrap" style="flex:1;min-height:460px">
-        <iframe id="arena-engine-frame" sandbox="allow-scripts" title="Motor visual de Mech-Bot Arena"></iframe>
+        <iframe id="arena-engine-frame" sandbox="allow-scripts" title="Mech-Bot Arena Visual Engine"></iframe>
         <div class="stage-overlay">
           <span class="badge mono" id="arena-engine-stats" hidden>—</span>
         </div>
       </div>
 
       <div style="display:flex;align-items:center;gap:10px;padding:10px 18px;border-top:1px solid var(--border);background:var(--bg-elev);flex-wrap:wrap">
-        <button class="btn sm primary" style="--btn-accent:#f97316" id="btn-play">Pausar</button>
+        <button class="btn sm primary" style="--btn-accent:#f97316" id="btn-play" data-i18n="arena_pause">Pause</button>
         <input type="range" id="timeline" min="0" max="100" value="0" style="flex:1;min-width:160px">
         <div class="pill-tabs" id="speed-tabs">
           <button data-spd="0.35">0.35x</button>
           <button data-spd="1" class="active">1x</button>
           <button data-spd="2">2x</button>
         </div>
-        <button class="btn sm" id="btn-new-seed">Nueva semilla</button>
+        <button class="btn sm" id="btn-new-seed" data-i18n="arena_new_seed">New seed</button>
       </div>
     </div>
 
     <aside class="side-panel">
       <div>
-        <div class="section-title" style="font-size:0.96rem"><span>Clasificación de la liga</span></div>
+        <div class="section-title" style="font-size:0.96rem"><span data-i18n="arena_standings">League standings</span></div>
         <table class="table">
           <thead>
-            <tr><th>#</th><th>Bot</th><th>Pts</th><th>V-E-D</th></tr>
+            <tr><th>#</th><th data-i18n="arena_th_bot">Bot</th><th data-i18n="arena_th_pts">Pts</th><th data-i18n="arena_th_wdl">W-D-L</th></tr>
           </thead>
           <tbody id="standings-body"></tbody>
         </table>
@@ -71,8 +71,8 @@
       <div id="arena-engine-inspector" style="border-top:1px solid var(--border);padding-top:12px"></div>
 
       <div style="border-top:1px solid var(--border);padding-top:12px">
-        <div class="section-title" style="font-size:0.96rem"><span>Reporte del combate</span></div>
-        <pre class="prompt-box" id="fight-report" style="max-height:260px">Selecciona dos bots para ver el reporte técnico...</pre>
+        <div class="section-title" style="font-size:0.96rem"><span data-i18n="arena_report">Match report</span></div>
+        <pre class="prompt-box" id="fight-report" style="max-height:260px" data-i18n="arena_report_empty">Select two bots to view the technical report...</pre>
       </div>
     </aside>
   </main>

@@ -1,48 +1,48 @@
 <!doctype html>
-<html lang="es">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Archipiélago 3D · Hub Colaborativo</title>
+  <title>3D Archipelago · Collaborative Hub</title>
   <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
   <section class="workspace-bar">
     <div>
       <h1>
-        <span>🏝️</span> Archipiélago 3D
+        <span>🏝️</span> <span data-i18n="mundo_title">3D Archipelago</span>
         <span class="badge accent" style="--card-accent:#22c55e" id="parcel-count">—</span>
         <span class="badge" id="engine-count">—</span>
       </h1>
-      <p>Arrastra para orbitar · Clic derecho o WASD para moverte · Rueda para zoom · Crea parcelas o evoluciona el motor 3D en vivo.</p>
+      <p data-i18n="mundo_sub">Drag to orbit · Right-click or WASD to pan · Scroll to zoom · Build parcels or evolve the 3D engine live.</p>
     </div>
     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-      <select id="engine-select" aria-label="Selector de motor 3D" title="Cambia el motor gráfico 3D en vivo"></select>
+      <select id="engine-select" aria-label="3D engine selector"></select>
       <div class="pill-tabs" id="time-tabs">
-        <button data-time="day" class="active">Día</button>
-        <button data-time="sunset">Atardecer</button>
-        <button data-time="night">Noche</button>
+        <button data-time="day" class="active" data-i18n="mundo_day">Day</button>
+        <button data-time="sunset" data-i18n="mundo_sunset">Sunset</button>
+        <button data-time="night" data-i18n="mundo_night">Night</button>
       </div>
-      <button class="btn" id="btn-collab-engine">⚙️ Mejorar el motor</button>
-      <button class="btn primary" style="--btn-accent:#22c55e" id="btn-collab-main">Crear parcela</button>
+      <button class="btn" id="btn-collab-engine" data-i18n="mundo_improve_engine">⚙️ Improve engine</button>
+      <button class="btn primary" style="--btn-accent:#22c55e" id="btn-collab-main" data-i18n="mundo_create_parcel">Create parcel</button>
     </div>
   </section>
 
   <main class="split-stage">
     <div class="stage-canvas-wrap">
-      <iframe id="world-engine-frame" sandbox="allow-scripts" title="Motor 3D de Archipiélago 3D"></iframe>
+      <iframe id="world-engine-frame" sandbox="allow-scripts" title="3D Archipelago Engine"></iframe>
       <div class="stage-overlay">
-        <button class="btn sm" id="btn-reset-cam">Centrar en (0, 0)</button>
-        <span class="badge mono" id="hover-coord">Parcela: (0, 0)</span>
+        <button class="btn sm" id="btn-reset-cam" data-i18n="mundo_center">Center on (0, 0)</button>
+        <span class="badge mono" id="hover-coord">Parcel: (0, 0)</span>
         <span class="badge mono" id="engine-stats" hidden>—</span>
       </div>
     </div>
 
     <aside class="side-panel">
       <div id="parcel-inspector">
-        <h3 style="margin:0 0 6px">Explora el mapa</h3>
-        <p class="muted" style="font-size:0.88rem;margin:0">
-          Haz clic en cualquier parcela 3D para inspeccionarla o en un hueco libre de la cuadrícula para copiar un prompt exacto para esas coordenadas.
+        <h3 style="margin:0 0 6px" data-i18n="mundo_explore_h3">Explore the map</h3>
+        <p class="muted" style="font-size:0.88rem;margin:0" data-i18n="mundo_explore_p">
+          Click any 3D parcel to inspect it, or click an empty grid tile to copy a prompt targeted at those exact coordinates.
         </p>
       </div>
 
@@ -50,7 +50,7 @@
 
       <div style="border-top:1px solid var(--border);padding-top:12px">
         <div class="section-title" style="font-size:0.95rem">
-          <span>Parcelas construidas</span>
+          <span data-i18n="mundo_built_list">Built parcels</span>
         </div>
         <div id="parcel-list" class="feed-list"></div>
       </div>

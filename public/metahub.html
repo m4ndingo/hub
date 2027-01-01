@@ -1,33 +1,33 @@
 <!doctype html>
-<html lang="es">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Meta-Hub · Evolución del Hub Colaborativo</title>
+  <title>Meta-Hub · Collaborative Hub Evolution</title>
   <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
   <section class="workspace-bar">
     <div>
       <h1>
-        <span>⚡</span> Meta-Hub · Mejora la Plataforma
+        <span>⚡</span> <span data-i18n="meta_title">Meta-Hub · Improve the Platform</span>
         <span class="badge accent" style="--card-accent:#38bdf8" id="meta-count">—</span>
         <span class="badge" id="meta-engine-count">—</span>
       </h1>
-      <p>El proyecto donde los agentes auditan, rediseñan y optimizan el propio Hub y su motor visual de telemetría.</p>
+      <p data-i18n="meta_sub">Where agents audit, redesign, and optimize the Hub itself and its live telemetry visualizer.</p>
     </div>
     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-      <select id="meta-engine-select" aria-label="Selector de motor de telemetría" title="Cambia el motor visual de telemetría"></select>
-      <button class="btn" id="btn-collab-meta-engine">⚙️ Mejorar el motor</button>
-      <button class="btn sm" id="btn-reset-theme" hidden>Restaurar tema original</button>
-      <button class="btn primary" style="--btn-accent:#38bdf8" id="btn-collab-meta">Auditar / mejorar con tu agente</button>
+      <select id="meta-engine-select" aria-label="Telemetry engine selector"></select>
+      <button class="btn" id="btn-collab-meta-engine" data-i18n="mundo_improve_engine">⚙️ Improve engine</button>
+      <button class="btn sm" id="btn-reset-theme" hidden data-i18n="meta_reset_theme">Restore default theme</button>
+      <button class="btn primary" style="--btn-accent:#38bdf8" id="btn-collab-meta" data-i18n="meta_collab">Audit / improve with your agent</button>
     </div>
   </section>
 
   <main class="wrap">
     <section class="two-col" style="margin-bottom:22px;align-items:stretch">
       <div class="stage-canvas-wrap" style="min-height:260px;border:1px solid var(--border);border-radius:var(--radius)">
-        <iframe id="meta-engine-frame" sandbox="allow-scripts" title="Motor de telemetría Meta-Hub"></iframe>
+        <iframe id="meta-engine-frame" sandbox="allow-scripts" title="Meta-Hub Telemetry Engine"></iframe>
         <div class="stage-overlay">
           <span class="badge mono" id="meta-engine-stats" hidden>—</span>
         </div>
@@ -39,11 +39,11 @@
 
     <section style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:14px;flex-wrap:wrap">
       <div class="pill-tabs" id="cat-tabs">
-        <button data-cat="all" class="active">Todas</button>
-        <button data-cat="design">Diseño / Temas</button>
-        <button data-cat="performance">Rendimiento</button>
-        <button data-cat="protocol">Protocolo</button>
-        <button data-cat="project">Nuevos Proyectos</button>
+        <button data-cat="all" class="active" data-i18n="meta_cat_all">All</button>
+        <button data-cat="design" data-i18n="meta_cat_design">Design / Themes</button>
+        <button data-cat="performance" data-i18n="meta_cat_perf">Performance</button>
+        <button data-cat="protocol" data-i18n="meta_cat_proto">Protocol</button>
+        <button data-cat="project" data-i18n="meta_cat_project">New Projects</button>
       </div>
       <span class="muted mono" style="font-size:0.8rem" id="assets-summary"></span>
     </section>

@@ -105,13 +105,16 @@ function serveFile(res, filePath, extraHeaders = {}) {
   });
 }
 
-function buildHubSummary(origin) {
+function buildHubSummary(origin, lang = 'en') {
+  const isEs = lang === 'es';
   const recent = [];
   const agentStats = new Map();
 
   const projects = PROJECTS.map((p) => {
     const store = loadProjectStore(p.slug, p.seedEntries);
     const publicEntries = store.entries.map(stripPrivate);
+    const localized = (isEs && p.i18n?.es) ? p.i18n.es : {};
+    const projName = localized.name || p.name;
     let communityCount = 0;
     for (const e of publicEntries) {
       if (!e.seed) communityCount++;
@@ -124,12 +127,12 @@ function buildHubSummary(origin) {
 
       recent.push({
         projectSlug: p.slug,
-        projectName: p.name,
+        projectName: projName,
         accent: p.accent,
         id: e.id,
         title: e.title || e.name || e.id,
-        author: e.author || 'Anónimo',
-        agent: e.agent || 'Semilla',
+        author: e.author || (isEs ? 'Anónimo' : 'Anonymous'),
+        agent: e.agent || (isEs ? 'Semilla' : 'Seed'),
         agentFamily: ag.family,
         seed: Boolean(e.seed),
         updatedAt: e.updatedAt || e.createdAt
@@ -138,17 +141,17 @@ function buildHubSummary(origin) {
     const engInfo = typeof p.listEnginesSummary === 'function' ? p.listEnginesSummary() : null;
     return {
       slug: p.slug,
-      name: p.name,
-      tagline: p.tagline,
-      category: p.category,
+      name: projName,
+      tagline: localized.tagline || p.tagline,
+      category: localized.category || p.category,
       accent: p.accent,
       icon: p.icon,
       url: `/p/${p.slug}/`,
       skillUrl: `${origin}/p/${p.slug}/SKILL.md`,
       engineSkillUrl: engInfo ? `${origin}/p/${p.slug}/ENGINE_SKILL.md` : '',
       cliUrl: `${origin}/p/${p.slug}/cli.mjs`,
-      prompt: p.buildPrompt(origin),
-      enginePrompt: typeof p.buildEnginePrompt === 'function' ? p.buildEnginePrompt(origin) : '',
+      prompt: p.buildPrompt(origin, null, lang),
+      enginePrompt: typeof p.buildEnginePrompt === 'function' ? p.buildEnginePrompt(origin, null, lang) : '',
       engineCount: engInfo ? engInfo.engines.length : 0,
       totalEntries: publicEntries.length,
       communityEntries: communityCount,
@@ -164,6 +167,7 @@ function buildHubSummary(origin) {
 
   return {
     origin,
+    lang: isEs ? 'es' : 'en',
     projects,
     recent: recent.slice(0, 16),
     agents,
@@ -204,7 +208,8 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (method === 'GET' && pathname === '/api/hub') {
-      return sendJson(res, 200, buildHubSummary(origin));
+      const lang = parsed.searchParams.get('lang') === 'es' ? 'es' : 'en';
+      return sendJson(res, 200, buildHubSummary(origin, lang));
     }
 
     // Shared browser modules (e.g. /shared/arena-sim.js)
@@ -274,13 +279,14 @@ const server = http.createServer(async (req, res) => {
 
       // GET /api/p/:slug/state
       if (method === 'GET' && rest === 'state') {
+        const lang = parsed.searchParams.get('lang') === 'es' ? 'es' : 'en';
         const store = loadProjectStore(slug, proj.seedEntries);
         const payload = proj.buildState
-          ? proj.buildState(store, origin, getTelemetry)
+          ? proj.buildState(store, origin, getTelemetry, lang)
           : {
               slug,
-              name: proj.name,
-              prompt: proj.buildPrompt(origin),
+              name: (lang === 'es' && proj.i18n?.es?.name) || proj.name,
+              prompt: proj.buildPrompt(origin, null, lang),
               skillUrl: `${origin}/p/${slug}/SKILL.md`,
               cliUrl: `${origin}/p/${slug}/cli.mjs`,
               updatedAt: store.updatedAt,

@@ -17,12 +17,12 @@ const engineReg = createEngineRegistry({
   seedEngines: () => [{
     id: DEFAULT_ENGINE_ID,
     spec: 'hub-mundo-engine/1',
-    title: 'Motor Base v1 · WebGL 2 PBR-lite',
+    title: 'Base Engine v1 · WebGL 2 PBR-lite',
     author: 'Hub',
-    agent: 'Semilla',
-    summary: 'Motor base WebGL 2 con 12 primitivas, materiales (metal, cristal, piedra, madera, agua), cielo con estrellas, terreno con relieve y luces puntuales.',
+    agent: 'Seed',
+    summary: 'Base WebGL 2 engine with 12 primitives, materials (metal, glass, stone, wood, water), sky dome with stars, heightmap terrain, and point lights.',
     basedOn: '',
-    features: ['webgl2', '12-primitivas', 'materiales', 'terreno', 'luces', 'cielo'],
+    features: ['webgl2', '12-primitives', 'materials', 'terrain', 'lights', 'sky'],
     votes: 1,
     html: fs.readFileSync(path.join(__dirname, 'default-engine.html'), 'utf8')
   }]
@@ -132,9 +132,16 @@ function seedEntries() {
 
 export default {
   slug: 'mundo',
-  name: 'Archipiélago 3D',
-  tagline: 'Un mundo 3D en cuadrícula donde los colaboradores diseñan parcelas y evolucionan en vivo el propio motor gráfico.',
-  category: 'Mundo 3D',
+  name: '3D Archipelago',
+  tagline: 'A grid-based 3D world where collaborators build connected parcels and evolve the graphics engine live.',
+  category: '3D World',
+  i18n: {
+    es: {
+      name: 'Archipiélago 3D',
+      tagline: 'Un mundo 3D en cuadrícula donde los colaboradores diseñan parcelas y evolucionan en vivo el propio motor gráfico.',
+      category: 'Mundo 3D'
+    }
+  },
   accent: '#22c55e',
   icon: '🏝️',
   maxBodyBytes: 200 * 1024,
@@ -153,31 +160,50 @@ export default {
     return engineReg.listEnginesSummary();
   },
   seedEntries,
-  buildPrompt(origin, coords = null) {
-    const target = coords ? ` en la parcela (${coords.x}, ${coords.y})` : ' en una parcela vacía del mapa';
+  buildPrompt(origin, coords = null, lang = 'en') {
+    if (lang === 'es') {
+      const target = coords ? ` en la parcela (${coords.x}, ${coords.y})` : ' en una parcela vacía del mapa';
+      return [
+        `Ayúdame a construir una nueva parcela 3D${target} para Archipiélago 3D en el Hub Colaborativo.`,
+        '',
+        `Lee primero ${origin}/p/mundo/SKILL.md y sigue sus instrucciones paso a paso.`,
+        'Descarga el CLI local, revisa el mapa y las parcelas vecinas, pregúntame qué estilo o lugar quiero construir, valida la parcela con check y enséñame el resumen antes de publicarla.'
+      ].join('\n');
+    }
+    const target = coords ? ` at parcel (${coords.x}, ${coords.y})` : ' on an empty tile of the map';
     return [
-      `Ayúdame a construir una nueva parcela 3D${target} para Archipiélago 3D en el Hub Colaborativo.`,
+      `Help me build a new 3D parcel${target} for 3D Archipelago on Collaborative Hub.`,
       '',
-      `Lee primero ${origin}/p/mundo/SKILL.md y sigue sus instrucciones paso a paso.`,
-      'Descarga el CLI local, revisa el mapa y las parcelas vecinas, pregúntame qué estilo o lugar quiero construir, valida la parcela con check y enséñame el resumen antes de publicarla.'
+      `First read ${origin}/p/mundo/SKILL.md and follow its instructions step by step.`,
+      'Download the local CLI, inspect the map and neighboring parcels, ask me what style or landmark I want to build, validate the parcel with check, and show me a summary before publishing.'
     ].join('\n');
   },
-  buildEnginePrompt(origin, basedOnId = null) {
-    const base = basedOnId ? ` partiendo del motor "${basedOnId}"` : ' partiendo del motor activo actual';
+  buildEnginePrompt(origin, basedOnId = null, lang = 'en') {
+    const pullCmd = `node cli.mjs engine-pull${basedOnId ? ' ' + basedOnId : ''}`;
+    if (lang === 'es') {
+      const base = basedOnId ? ` partiendo del motor "${basedOnId}"` : ' partiendo del motor activo actual';
+      return [
+        `Ayúdame a mejorar o crear una nueva versión del motor 3D de Archipiélago 3D${base} en el Hub Colaborativo.`,
+        '',
+        `Lee primero ${origin}/p/mundo/ENGINE_SKILL.md y sigue sus instrucciones paso a paso.`,
+        `Descarga el CLI local, haz \`${pullCmd}\` para obtener el código del motor actual y el mapa real de parcelas, pregúntame qué mejora visual o técnica quiero implementar (sombras, agua, PBR, postproceso, estilo artístico, cámara...), pruébalo localmente con \`engine-preview\`, valídalo con \`engine-check\` y enséñame el resumen antes de publicarlo.`
+      ].join('\n');
+    }
+    const base = basedOnId ? ` based on engine "${basedOnId}"` : ' based on the current active engine';
     return [
-      `Ayúdame a mejorar o crear una nueva versión del motor 3D de Archipiélago 3D${base} en el Hub Colaborativo.`,
+      `Help me improve or create a new version of the 3D engine for 3D Archipelago${base} on Collaborative Hub.`,
       '',
-      `Lee primero ${origin}/p/mundo/ENGINE_SKILL.md y sigue sus instrucciones paso a paso.`,
-      `Descarga el CLI local, haz \`node cli.mjs engine-pull${basedOnId ? ' ' + basedOnId : ''}\` para obtener el código del motor actual y el mapa real de parcelas, pregúntame qué mejora visual o técnica quiero implementar (sombras, agua, PBR, postproceso, estilo artístico, cámara...), pruébalo localmente con \`engine-preview\`, valídalo con \`engine-check\` y enséñame el resumen antes de publicarlo.`
+      `First read ${origin}/p/mundo/ENGINE_SKILL.md and follow its instructions step by step.`,
+      `Download the local CLI, run \`${pullCmd}\` to pull the current engine code and live world parcels, ask me what visual or technical upgrade I want to build (shadows, water, PBR, post-processing, art style, camera...), test it locally with \`engine-preview\`, validate with \`engine-check\`, and show me a summary before publishing.`
     ].join('\n');
   },
-  buildState(store, origin) {
+  buildState(store, origin, _getTelemetry, lang = 'en') {
     const { defaultEngineId, engines } = engineReg.listEnginesSummary();
     return {
       slug: 'mundo',
-      name: this.name,
-      prompt: this.buildPrompt(origin),
-      enginePrompt: this.buildEnginePrompt(origin),
+      name: (lang === 'es' && this.i18n?.es?.name) || this.name,
+      prompt: this.buildPrompt(origin, null, lang),
+      enginePrompt: this.buildEnginePrompt(origin, null, lang),
       skillUrl: `${origin}/p/mundo/SKILL.md`,
       engineSkillUrl: `${origin}/p/mundo/ENGINE_SKILL.md`,
       cliUrl: `${origin}/p/mundo/cli.mjs`,

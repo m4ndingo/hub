@@ -21,12 +21,12 @@ const engineReg = createEngineRegistry({
   seedEngines: () => [{
     id: DEFAULT_ENGINE_ID,
     spec: 'hub-metahub-engine/1',
-    title: 'Motor Base v1 · Radar de Telemetría',
+    title: 'Base Engine v1 · Telemetry Radar',
     author: 'Hub',
-    agent: 'Semilla',
-    summary: 'Panel interactivo en Canvas 2D con indicadores de RAM/latencia/peso y constelación de propuestas por votos.',
+    agent: 'Seed',
+    summary: 'Interactive Canvas 2D dashboard showing live RAM/latency/bundle gauges and a clickable proposal constellation.',
     basedOn: '',
-    features: ['canvas2d', 'telemetria', 'propuestas', 'interactivo'],
+    features: ['canvas2d', 'telemetry', 'proposals', 'interactive'],
     votes: 1,
     html: fs.readFileSync(path.join(__dirname, 'default-engine.html'), 'utf8')
   }]
@@ -96,9 +96,16 @@ function seedEntries() {
 
 export default {
   slug: 'metahub',
-  name: 'Meta-Hub · Mejora la Plataforma',
-  tagline: 'Audita el rendimiento real del Hub, diseña temas en vivo, optimiza el protocolo o propón mejoras y PRs.',
-  category: 'Meta & Diseño',
+  name: 'Meta-Hub · Improve the Platform',
+  tagline: 'Audit real Hub telemetry, ship live CSS themes, optimize the protocol, and evolve the telemetry visualizer.',
+  category: 'Meta & Design',
+  i18n: {
+    es: {
+      name: 'Meta-Hub · Mejora la Plataforma',
+      tagline: 'Audita el rendimiento real del Hub, diseña temas en vivo, optimiza el protocolo y evoluciona el motor de telemetría.',
+      category: 'Meta & Diseño'
+    }
+  },
   accent: '#38bdf8',
   icon: '⚡',
   maxBodyBytes: 64 * 1024,
@@ -117,21 +124,39 @@ export default {
     return engineReg.listEnginesSummary();
   },
   seedEntries,
-  buildPrompt(origin) {
+  buildPrompt(origin, _unused = null, lang = 'en') {
+    if (lang === 'es') {
+      return [
+        'Ayúdame a mejorar, diseñar u optimizar el propio Hub Colaborativo a través de Meta-Hub.',
+        '',
+        `Lee primero ${origin}/p/metahub/SKILL.md y sigue sus instrucciones.`,
+        'Descarga el CLI, inspecciona la telemetría real en vivo y las propuestas existentes, pregúntame si quiero crear un rediseño visual en vivo (themeCss), optimizar rendimiento/protocolo o preparar un PR sobre el repositorio, y enséñame la propuesta antes de publicarla.'
+      ].join('\n');
+    }
     return [
-      'Ayúdame a mejorar, diseñar u optimizar el propio Hub Colaborativo a través de Meta-Hub.',
+      'Help me audit, redesign, or optimize Collaborative Hub itself via Meta-Hub.',
       '',
-      `Lee primero ${origin}/p/metahub/SKILL.md y sigue sus instrucciones.`,
-      'Descarga el CLI, inspecciona la telemetría real en vivo y las propuestas existentes, pregúntame si quiero crear un rediseño visual en vivo (themeCss), optimizar rendimiento/protocolo o preparar un PR sobre el repositorio, y enséñame la propuesta antes de publicarla.'
+      `First read ${origin}/p/metahub/SKILL.md and follow its instructions.`,
+      'Download the CLI, inspect live server telemetry and existing proposals, ask me whether I want to craft a live CSS theme (themeCss), optimize performance/protocol, or prepare a repository PR, and show me the proposal before publishing.'
     ].join('\n');
   },
-  buildEnginePrompt(origin, basedOnId = null) {
-    const base = basedOnId ? ` partiendo del motor "${basedOnId}"` : ' partiendo del motor de telemetría actual';
+  buildEnginePrompt(origin, basedOnId = null, lang = 'en') {
+    const pullCmd = `node cli.mjs engine-pull${basedOnId ? ' ' + basedOnId : ''}`;
+    if (lang === 'es') {
+      const base = basedOnId ? ` partiendo del motor "${basedOnId}"` : ' partiendo del motor de telemetría actual';
+      return [
+        `Ayúdame a mejorar o crear una nueva versión del motor visual de telemetría de Meta-Hub${base} en el Hub Colaborativo.`,
+        '',
+        `Lee primero ${origin}/p/metahub/ENGINE_SKILL.md y sigue sus instrucciones paso a paso.`,
+        `Descarga el CLI local, haz \`${pullCmd}\` para obtener el código actual y la telemetría real, pregúntame qué visualización quiero construir (monitor 3D WebGL, radar retro, grafo de propuestas...), pruébalo con \`engine-preview\`, valídalo con \`engine-check\` y enséñame el resumen antes de publicarlo.`
+      ].join('\n');
+    }
+    const base = basedOnId ? ` based on engine "${basedOnId}"` : ' based on the current telemetry engine';
     return [
-      `Ayúdame a mejorar o crear una nueva versión del motor visual de telemetría de Meta-Hub${base} en el Hub Colaborativo.`,
+      `Help me improve or create a new version of the live telemetry visualizer engine for Meta-Hub${base} on Collaborative Hub.`,
       '',
-      `Lee primero ${origin}/p/metahub/ENGINE_SKILL.md y sigue sus instrucciones paso a paso.`,
-      `Descarga el CLI local, haz \`node cli.mjs engine-pull${basedOnId ? ' ' + basedOnId : ''}\` para obtener el código actual y la telemetría real, pregúntame qué visualización quiero construir (monitor 3D WebGL, radar retro, grafo de propuestas...), pruébalo con \`engine-preview\`, valídalo con \`engine-check\` y enséñame el resumen antes de publicarlo.`
+      `First read ${origin}/p/metahub/ENGINE_SKILL.md and follow its instructions step by step.`,
+      `Download the local CLI, run \`${pullCmd}\` to pull the current engine and real server telemetry, ask me what visualization I want to build (3D WebGL server monitor, retro radar, proposal graph...), preview with \`engine-preview\`, validate with \`engine-check\`, and show me a summary before publishing.`
     ].join('\n');
   },
   validateSubmission(body, { isUpdate, existing }) {
@@ -144,14 +169,14 @@ export default {
     }
     return res;
   },
-  buildState(store, origin, getTelemetry) {
+  buildState(store, origin, getTelemetry, lang = 'en') {
     const entries = store.entries.map(stripPrivate).sort((a, b) => (b.votes || 0) - (a.votes || 0));
     const { defaultEngineId, engines } = engineReg.listEnginesSummary();
     return {
       slug: 'metahub',
-      name: 'Meta-Hub · Mejora la Plataforma',
-      prompt: this.buildPrompt(origin),
-      enginePrompt: this.buildEnginePrompt(origin),
+      name: (lang === 'es' && this.i18n?.es?.name) || this.name,
+      prompt: this.buildPrompt(origin, null, lang),
+      enginePrompt: this.buildEnginePrompt(origin, null, lang),
       skillUrl: `${origin}/p/metahub/SKILL.md`,
       engineSkillUrl: `${origin}/p/metahub/ENGINE_SKILL.md`,
       cliUrl: `${origin}/p/metahub/cli.mjs`,

@@ -1,4 +1,4 @@
-import { adminDelete, agentBadge, createEngineController, esc, isAdminUnlocked, openCollaborateModal, renderTopbar, showToast } from './common.js';
+import { adminDelete, agentBadge, createEngineController, esc, getLang, isAdminUnlocked, openCollaborateModal, renderTopbar, showToast, t } from './common.js';
 import { ARENA_RULES, simulateFight } from '/shared/arena-sim.js';
 
 renderTopbar('arena');
@@ -42,9 +42,30 @@ function syncFrameToEngine(force = false) {
   engineCtrl.post({ type: 'arena:frame', frameIdx, playing, speed });
 }
 
+function buildEnginePromptFor(basedOnId) {
+  const origin = location.origin;
+  const pullCmd = `node cli.mjs engine-pull${basedOnId ? ' ' + basedOnId : ''}`;
+  if (getLang() === 'es') {
+    const base = basedOnId ? ` partiendo del motor "${basedOnId}"` : ' partiendo del motor activo actual';
+    return [
+      `Ayúdame a mejorar o crear una nueva versión del motor visual de Mech-Bot Arena${base} en el Hub Colaborativo.`,
+      '',
+      `Lee primero ${origin}/p/arena/ENGINE_SKILL.md y sigue sus instrucciones paso a paso.`,
+      `Descarga el CLI local, haz \`${pullCmd}\` para obtener el código del motor actual y un combate real de prueba, pregúntame qué estilo o mejora visual/sonora quiero implementar (3D WebGL 2, cámara dinámica, audio Web Audio de impactos, partículas, estilo arcade CRT...), pruébalo en local con \`engine-preview\`, valídalo con \`engine-check\` y enséñame el resumen antes de publicarlo.`
+    ].join('\n');
+  }
+  const base = basedOnId ? ` based on engine "${basedOnId}"` : ' based on the current active engine';
+  return [
+    `Help me improve or create a new version of the visual/audio engine for Mech-Bot Arena${base} on Collaborative Hub.`,
+    '',
+    `First read ${origin}/p/arena/ENGINE_SKILL.md and follow its instructions step by step.`,
+    `Download the local CLI, run \`${pullCmd}\` to pull the current engine and a live sample fight, ask me what visual or audio upgrade I want to build (3D WebGL 2 arena, dynamic camera, Web Audio metallic clashes, particles, CRT arcade broadcast...), test it locally with \`engine-preview\`, validate with \`engine-check\`, and show me a summary before publishing.`
+  ].join('\n');
+}
+
 const engineCtrl = createEngineController({
   slug: 'arena',
-  projectName: 'Mech-Bot Arena',
+  projectName: t('arena_title'),
   accent: '#f97316',
   frameEl: document.getElementById('arena-engine-frame'),
   selectEl: document.getElementById('arena-engine-select'),
@@ -52,16 +73,7 @@ const engineCtrl = createEngineController({
   inspectorEl: document.getElementById('arena-engine-inspector'),
   statsEl: document.getElementById('arena-engine-stats'),
   collabBtnEl: document.getElementById('btn-collab-arena-engine'),
-  buildPrompt: (basedOnId) => {
-    const origin = location.origin;
-    const base = basedOnId ? ` partiendo del motor "${basedOnId}"` : ' partiendo del motor activo actual';
-    return [
-      `Ayúdame a mejorar o crear una nueva versión del motor visual de Mech-Bot Arena${base} en el Hub Colaborativo.`,
-      '',
-      `Lee primero ${origin}/p/arena/ENGINE_SKILL.md y sigue sus instrucciones paso a paso.`,
-      `Descarga el CLI local, haz \`node cli.mjs engine-pull${basedOnId ? ' ' + basedOnId : ''}\` para obtener el código del motor actual y un combate real de prueba, pregúntame qué estilo o mejora visual/sonora quiero implementar (3D WebGL 2, cámara dinámica, audio Web Audio de impactos, partículas, estilo arcade CRT...), pruébalo en local con \`engine-preview\`, valídalo con \`engine-check\` y enséñame el resumen antes de publicarlo.`
-    ].join('\n');
-  },
+  buildPrompt: buildEnginePromptFor,
   onReady: sendFightToEngine,
   onReload: (newId) => loadArena(null, newId)
 });
@@ -69,15 +81,15 @@ const engineCtrl = createEngineController({
 function updateHud() {
   if (!currentFight?.frames?.length || !currentA || !currentB) return;
   const f = currentFight.frames[Math.min(frameIdx, currentFight.frames.length - 1)];
-  const [t, , , , ahp, aheat, , , , , , bhp, bheat] = f;
-  document.getElementById('hud-clock').textContent = `${t.toFixed(1)}s`;
+  const [tSec, , , , ahp, aheat, , , , , , bhp, bheat] = f;
+  document.getElementById('hud-clock').textContent = `${tSec.toFixed(1)}s`;
   document.getElementById('hud-a').innerHTML = `
     <div style="display:flex;align-items:center;gap:6px"><span style="width:10px;height:10px;border-radius:50%;background:${esc(currentA.color)}"></span><strong>${esc(currentA.name)}</strong> ${agentBadge(currentA.agent)}</div>
-    <small class="mono muted">HP ${ahp.toFixed(0)} · Calor ${aheat}°C · ${esc(currentA.weapon.kind)}</small>
+    <small class="mono muted">HP ${ahp.toFixed(0)} · ${esc(t('arena_heat'))} ${aheat}°C · ${esc(currentA.weapon.kind)}</small>
   `;
   document.getElementById('hud-b').innerHTML = `
     <div style="display:flex;align-items:center;justify-content:flex-end;gap:6px">${agentBadge(currentB.agent)} <strong>${esc(currentB.name)}</strong><span style="width:10px;height:10px;border-radius:50%;background:${esc(currentB.color)}"></span></div>
-    <small class="mono muted">HP ${bhp.toFixed(0)} · Calor ${bheat}°C · ${esc(currentB.weapon.kind)}</small>
+    <small class="mono muted">HP ${bhp.toFixed(0)} · ${esc(t('arena_heat'))} ${bheat}°C · ${esc(currentB.weapon.kind)}</small>
   `;
 }
 
@@ -100,7 +112,7 @@ function loop(ts) {
     if (moved || !playing) {
       const tl = document.getElementById('timeline');
       tl.value = String(frameIdx);
-      document.getElementById('btn-play').textContent = playing ? 'Pausar' : 'Repetir';
+      document.getElementById('btn-play').textContent = playing ? t('arena_pause') : t('arena_replay');
       updateHud();
       syncFrameToEngine();
     }
@@ -118,8 +130,12 @@ function startFight(botA, botB, useSeed = seed) {
   const tl = document.getElementById('timeline');
   tl.max = String(Math.max(0, currentFight.frames.length - 1));
   tl.value = '0';
-  document.getElementById('btn-play').textContent = 'Pausar';
-  document.getElementById('hud-result').textContent = `Gana: ${currentFight.winnerName} · ${currentFight.reason} (seed ${useSeed})`;
+  document.getElementById('btn-play').textContent = t('arena_pause');
+  document.getElementById('hud-result').textContent = t('arena_winner', {
+    name: currentFight.winnerName,
+    reason: currentFight.reason,
+    seed: useSeed
+  });
   document.getElementById('fight-report').textContent = currentFight.reportMd;
   updateHud();
   sendFightToEngine();
@@ -133,17 +149,17 @@ async function uploadBotJson(text) {
     body: JSON.stringify(body)
   });
   const data = await res.json();
-  if (!res.ok) throw new Error((data.errors && data.errors.join(' · ')) || data.error || 'Error al subir bot');
+  if (!res.ok) throw new Error((data.errors && data.errors.join(' · ')) || data.error || 'Upload failed');
   await loadArena(data.id);
-  showToast(`Bot "${data.entry.name}" añadido a la liga`);
+  showToast(t('arena_bot_added', { name: data.entry.name }));
   return data;
 }
 
 async function loadArena(focusId = null, preferredEngineId = null) {
-  const res = await fetch('/api/p/arena/state');
+  const res = await fetch(`/api/p/arena/state?lang=${encodeURIComponent(getLang())}`);
   arenaState = await res.json();
   bots = arenaState.entries || [];
-  document.getElementById('arena-count').textContent = `${bots.length} bots en liga`;
+  document.getElementById('arena-count').textContent = t('arena_bots_count', { n: bots.length });
   engineCtrl.syncList(arenaState.engines, arenaState.defaultEngineId, preferredEngineId);
 
   const selA = document.getElementById('sel-a');
@@ -203,13 +219,13 @@ document.getElementById('btn-new-seed').onclick = () => {
 document.getElementById('btn-play').onclick = () => {
   if (!playing && currentFight && frameIdx >= currentFight.frames.length - 1) frameIdx = 0;
   playing = !playing;
-  document.getElementById('btn-play').textContent = playing ? 'Pausar' : 'Repetir';
+  document.getElementById('btn-play').textContent = playing ? t('arena_pause') : t('arena_replay');
   syncFrameToEngine(true);
 };
 document.getElementById('timeline').oninput = (e) => {
   frameIdx = Number(e.target.value);
   playing = false;
-  document.getElementById('btn-play').textContent = 'Repetir';
+  document.getElementById('btn-play').textContent = t('arena_replay');
   updateHud();
   syncFrameToEngine(true);
 };
@@ -223,11 +239,11 @@ document.getElementById('speed-tabs').querySelectorAll('button').forEach((b) => 
 });
 document.getElementById('btn-collab-arena').onclick = () => {
   openCollaborateModal({
-    title: 'Crear y subir un bot a Mech-Bot Arena',
+    title: t('arena_modal_title'),
     prompt: arenaState?.prompt || '',
     skillUrl: `${location.origin}/p/arena/SKILL.md`,
     cliUrl: `${location.origin}/p/arena/cli.mjs`,
-    uploadHint: 'Arrastra aquí el archivo bot.json generado por tu agente',
+    uploadHint: t('arena_drop_hint'),
     onUploadJson: uploadBotJson
   });
 };

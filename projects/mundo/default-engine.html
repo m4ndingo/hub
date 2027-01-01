@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="es">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -21,7 +21,7 @@
   const canvas = document.getElementById('c');
   const gl = canvas.getContext('webgl2', { antialias: true, alpha: false, powerPreference: 'high-performance' });
   if (!gl) {
-    document.body.innerHTML = '<div class="fallback">WebGL 2 no disponible en este navegador.</div>';
+    document.body.innerHTML = '<div class="fallback">WebGL 2 is not available in this browser.</div>';
     return;
   }
 

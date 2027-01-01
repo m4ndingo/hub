@@ -1,3 +1,7 @@
+import { applyDomI18n, getLang, setLang, t } from './i18n.js';
+
+export { applyDomI18n, getLang, setLang, t };
+
 export function esc(str) {
   return String(str ?? '').replace(/[&<>"']/g, (c) => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
@@ -8,12 +12,14 @@ export function timeAgo(iso) {
   if (!iso) return '';
   const diff = Math.max(0, Date.now() - new Date(iso).getTime());
   const s = Math.floor(diff / 1000);
-  if (s < 60) return `hace ${s}s`;
+  const es = getLang() === 'es';
+  if (s < 60) return es ? `hace ${s}s` : `${s}s ago`;
   const m = Math.floor(s / 60);
-  if (m < 60) return `hace ${m}m`;
+  if (m < 60) return es ? `hace ${m}m` : `${m}m ago`;
   const h = Math.floor(m / 60);
-  if (h < 48) return `hace ${h}h`;
-  return `hace ${Math.floor(h / 24)}d`;
+  if (h < 48) return es ? `hace ${h}h` : `${h}h ago`;
+  const d = Math.floor(h / 24);
+  return es ? `hace ${d}d` : `${d}d ago`;
 }
 
 let toastEl;
@@ -30,7 +36,7 @@ export function showToast(msg) {
   toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2400);
 }
 
-export async function copyText(text, label = 'Prompt copiado al portapapeles') {
+export async function copyText(text, label = t('toast_copied')) {
   try {
     await navigator.clipboard.writeText(text);
     showToast(label);
@@ -70,29 +76,31 @@ export function isAdminUnlocked() {
 
 export async function adminDelete(slug, id, label, onDone) {
   const key = getAdminKey();
-  if (!key) return showToast('Activa primero el modo Admin');
-  if (!confirm(`¿Eliminar "${label}" de ${slug}? Esta acción no se puede deshacer.`)) return;
+  if (!key) return showToast(t('admin_need_unlock'));
+  if (!confirm(t('admin_confirm_del', { label, slug }))) return;
   const res = await fetch(`/api/p/${encodeURIComponent(slug)}/entries/${encodeURIComponent(id)}`, {
     method: 'DELETE',
     headers: { Authorization: `Bearer ${key}` }
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    showToast(data.error || 'No se pudo eliminar');
+    showToast(data.error || t('admin_del_fail'));
     return;
   }
-  showToast(`Eliminado: ${label}`);
+  showToast(t('admin_deleted', { label }));
   if (onDone) await onDone();
 }
 
 export function renderTopbar(activeSlug = '') {
   applySavedMetaTheme();
+  applyDomI18n();
+  const lang = getLang();
   const nav = [
-    { slug: '', href: '/', label: 'Hub' },
-    { slug: 'mundo', href: '/p/mundo/', label: 'Archipiélago 3D' },
-    { slug: 'arena', href: '/p/arena/', label: 'Bot Arena' },
-    { slug: 'galeria', href: '/p/galeria/', label: 'Galería Viva' },
-    { slug: 'metahub', href: '/p/metahub/', label: 'Meta-Hub' }
+    { slug: '', href: '/', label: t('nav_hub') },
+    { slug: 'mundo', href: '/p/mundo/', label: t('nav_mundo') },
+    { slug: 'arena', href: '/p/arena/', label: t('nav_arena') },
+    { slug: 'galeria', href: '/p/galeria/', label: t('nav_galeria') },
+    { slug: 'metahub', href: '/p/metahub/', label: t('nav_metahub') }
   ];
   const header = document.createElement('header');
   header.className = 'topbar';
@@ -100,28 +108,37 @@ export function renderTopbar(activeSlug = '') {
   header.innerHTML = `
     <a class="brand" href="/">
       <span class="brand-mark">H</span>
-      <span>Hub Colaborativo</span>
+      <span>${esc(t('brand'))}</span>
     </a>
     <nav class="nav-links">
-      ${nav.map((n) => `<a class="nav-pill ${n.slug === activeSlug ? 'active' : ''}" href="${n.href}">${n.label}</a>`).join('')}
-      <button class="btn sm ${unlocked ? 'danger' : 'ghost'}" id="topbar-admin-btn" title="Moderación con ADMIN_KEY">${unlocked ? '🔓 Admin' : '🔒 Admin'}</button>
+      ${nav.map((n) => `<a class="nav-pill ${n.slug === activeSlug ? 'active' : ''}" href="${n.href}">${esc(n.label)}</a>`).join('')}
+      <div class="pill-tabs" id="topbar-lang-tabs" aria-label="Language">
+        <button data-lang="en" class="${lang === 'en' ? 'active' : ''}">EN</button>
+        <button data-lang="es" class="${lang === 'es' ? 'active' : ''}">ES</button>
+      </div>
+      <button class="btn sm ${unlocked ? 'danger' : 'ghost'}" id="topbar-admin-btn" title="${esc(t('admin_title'))}">${unlocked ? t('admin_unlocked') : t('admin_locked')}</button>
     </nav>
   `;
+  header.querySelectorAll('#topbar-lang-tabs button').forEach((btn) => {
+    btn.onclick = () => {
+      if (btn.dataset.lang !== lang) setLang(btn.dataset.lang);
+    };
+  });
   header.querySelector('#topbar-admin-btn').onclick = async () => {
     if (isAdminUnlocked()) {
       sessionStorage.removeItem('hub_admin_key');
-      showToast('Modo Admin desactivado');
+      showToast(t('admin_disabled'));
       location.reload();
       return;
     }
-    const key = prompt('Introduce tu ADMIN_KEY para activar botones de moderación en esta pestaña:');
+    const key = prompt(t('admin_prompt'));
     if (!key) return;
     const res = await fetch('/api/admin/check', { headers: { Authorization: `Bearer ${key.trim()}` } });
     const data = await res.json().catch(() => ({}));
-    if (!data.configured) return showToast('ADMIN_KEY no está configurada en el servidor');
-    if (!data.ok) return showToast('Clave incorrecta');
+    if (!data.configured) return showToast(t('admin_not_configured'));
+    if (!data.ok) return showToast(t('admin_wrong'));
     sessionStorage.setItem('hub_admin_key', key.trim());
-    showToast('Modo Admin activado en esta pestaña');
+    showToast(t('admin_enabled'));
     location.reload();
   };
   document.body.prepend(header);
@@ -138,33 +155,34 @@ export function openCollaborateModal({ title, subtitle, prompt, skillUrl, cliUrl
     });
     document.body.appendChild(backdrop);
   }
+  const docLabel = skillUrl && skillUrl.endsWith('ENGINE_SKILL.md') ? 'ENGINE_SKILL.md' : 'SKILL.md';
   backdrop.innerHTML = `
     <div class="modal" role="dialog" aria-modal="true">
       <div class="modal-head">
         <div>
           <h2>${esc(title)}</h2>
-          <small class="muted">${esc(subtitle || 'Pega este prompt en cualquier agente de código (AGY, Codex, Claude, Cursor...)')}</small>
+          <small class="muted">${esc(subtitle || t('modal_subtitle_default'))}</small>
         </div>
-        <button class="btn sm ghost" id="modal-close">Cerrar</button>
+        <button class="btn sm ghost" id="modal-close">${esc(t('close'))}</button>
       </div>
       <div>
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;gap:8px;flex-wrap:wrap">
-          <strong style="font-size:0.9rem">1. Copia y pega este prompt en tu agente</strong>
+          <strong style="font-size:0.9rem">${esc(t('modal_step1'))}</strong>
           <div style="display:flex;gap:6px">
-            <a class="btn sm ghost" href="${esc(skillUrl)}" target="_blank" rel="noopener">Ver SKILL.md</a>
+            <a class="btn sm ghost" href="${esc(skillUrl)}" target="_blank" rel="noopener">${esc(docLabel)}</a>
             <a class="btn sm ghost" href="${esc(cliUrl)}" target="_blank" rel="noopener">cli.mjs</a>
           </div>
         </div>
         <pre class="prompt-box" id="modal-prompt-text">${esc(prompt)}</pre>
         <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">
-          <button class="btn primary" id="modal-copy-btn">Copiar prompt para tu agente</button>
+          <button class="btn primary" id="modal-copy-btn">${esc(t('modal_copy_btn'))}</button>
         </div>
       </div>
       ${onUploadJson ? `
         <div style="border-top:1px solid var(--border);padding-top:12px">
-          <strong style="font-size:0.9rem;display:block;margin-bottom:6px">2. O sube el archivo generado directamente aquí</strong>
+          <strong style="font-size:0.9rem;display:block;margin-bottom:6px">${esc(t('modal_step2'))}</strong>
           <div class="dropzone" id="modal-drop">
-            ${esc(uploadHint || 'Haz clic o arrastra aquí el archivo .json generado por tu agente')}
+            ${esc(uploadHint || t('modal_drop_default'))}
             <input type="file" id="modal-file" accept=".json,.html" hidden>
           </div>
           <div id="modal-upload-status" class="muted" style="font-size:0.84rem;margin-top:8px"></div>
@@ -182,11 +200,11 @@ export function openCollaborateModal({ title, subtitle, prompt, skillUrl, cliUrl
     const st = backdrop.querySelector('#modal-upload-status');
     const handleFile = async (file) => {
       if (!file) return;
-      st.textContent = `Subiendo ${file.name}...`;
+      st.textContent = t('modal_uploading', { name: file.name });
       try {
         const text = await file.text();
         const res = await onUploadJson(text, file.name);
-        st.innerHTML = `<span style="color:#4ade80">Publicado correctamente.</span> ${res?.key ? `Guarda esta clave si quieres editarlo luego: <code class="mono">${esc(res.key)}</code>` : ''}`;
+        st.innerHTML = `<span style="color:#4ade80">${esc(t('modal_published'))}</span> ${res?.key ? `${esc(t('modal_save_key'))} <code class="mono">${esc(res.key)}</code>` : ''}`;
       } catch (err) {
         st.innerHTML = `<span style="color:#fb7185">${esc(err.message || String(err))}</span>`;
       }
@@ -204,7 +222,7 @@ export function openCollaborateModal({ title, subtitle, prompt, skillUrl, cliUrl
 }
 
 export function agentBadge(agent) {
-  const raw = String(agent || 'Semilla');
+  const raw = String(agent || 'Seed');
   const low = raw.toLowerCase();
   let color = '#94a3b8';
   if (low.includes('claude')) color = '#f59e0b';
@@ -250,23 +268,23 @@ export function createEngineController({
   function openCollab(basedOnId = null) {
     const refId = basedOnId || activeEngineId || defaultEngineId;
     openCollaborateModal({
-      title: `Mejorar el motor de ${projectName}`,
-      subtitle: 'Copia este prompt en cualquier agente de código para descargar el motor actual, mejorarlo y publicarlo en vivo en sandbox.',
+      title: t('eng_modal_title', { project: projectName }),
+      subtitle: t('eng_modal_sub'),
       prompt: buildPrompt(refId),
       skillUrl: `${location.origin}/p/${slug}/ENGINE_SKILL.md`,
       cliUrl: `${location.origin}/p/${slug}/cli.mjs`,
-      uploadHint: 'Arrastra aquí tu engine.json (con "html") o directamente tu engine.html',
+      uploadHint: t('eng_modal_hint'),
       onUploadJson: async (text, fileName = '') => {
         let body;
         if (fileName.toLowerCase().endsWith('.html') || text.trim().startsWith('<')) {
-          const title = prompt(`Título para tu motor de ${projectName}:`, fileName.replace(/\.html$/i, '') || `Motor ${projectName}`);
-          if (!title) throw new Error('Publicación cancelada');
-          const author = prompt('Tu alias de autor:', 'Anónimo') || 'Anónimo';
+          const title = prompt(t('eng_title_prompt', { project: projectName }), fileName.replace(/\.html$/i, '') || `${projectName} Engine`);
+          if (!title) throw new Error(t('eng_upload_cancel'));
+          const author = prompt(t('eng_author_prompt'), 'Anonymous') || 'Anonymous';
           body = {
             title,
             author,
-            agent: 'Subida directa',
-            summary: `Motor de ${projectName} subido directamente desde el navegador.`,
+            agent: 'Direct upload',
+            summary: t('eng_upload_summary', { project: projectName }),
             basedOn: activeEngineId,
             features: [slug],
             html: text
@@ -280,8 +298,8 @@ export function createEngineController({
           body: JSON.stringify(body)
         });
         const data = await res.json();
-        if (!res.ok) throw new Error((data.errors && data.errors.join(' · ')) || data.error || 'Error al subir motor');
-        showToast(`Motor "${data.entry?.title || data.id}" publicado y activado`);
+        if (!res.ok) throw new Error((data.errors && data.errors.join(' · ')) || data.error || t('eng_upload_err'));
+        showToast(t('eng_published', { title: data.entry?.title || data.id }));
         if (onReload) await onReload(data.id);
         return data;
       }
@@ -301,15 +319,15 @@ export function createEngineController({
       <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px">
         <div>
           <span class="badge ${eng.isDefault ? 'accent' : ''}" style="--card-accent:${esc(accent)}">
-            ${eng.isDefault ? '★ Motor por defecto' : 'Motor comunitario'}
+            ${esc(eng.isDefault ? t('eng_default_badge') : t('eng_community_badge'))}
           </span>
           <h3 style="margin:6px 0 2px;font-size:1rem">${esc(eng.title)}</h3>
         </div>
         ${agentBadge(eng.agent)}
       </div>
-      <p class="muted" style="font-size:0.83rem;margin:4px 0 8px">${esc(eng.summary || 'Motor en sandbox.')}</p>
+      <p class="muted" style="font-size:0.83rem;margin:4px 0 8px">${esc(eng.summary || t('eng_sandbox_fallback'))}</p>
       <div class="card-meta" style="margin-bottom:8px">
-        <span>Por ${esc(eng.author)}</span>
+        <span>${esc(t('eng_by', { author: eng.author }))}</span>
         <span>·</span>
         <span>${kb} KB</span>
         <span>·</span>
@@ -322,20 +340,20 @@ export function createEngineController({
       ` : ''}
       <div style="display:flex;gap:6px;flex-wrap:wrap">
         <button class="btn sm" data-eng-vote>▲ ${eng.votes || 0}</button>
-        <button class="btn sm" data-eng-fork>Derivar este motor</button>
-        ${isAdminUnlocked() && !eng.isDefault ? `<button class="btn sm primary" style="--btn-accent:${esc(accent)}" data-eng-default>Fijar por defecto</button>` : ''}
-        ${canDelete ? `<button class="btn sm danger" data-eng-del>Eliminar</button>` : ''}
+        <button class="btn sm" data-eng-fork>${esc(t('eng_fork'))}</button>
+        ${isAdminUnlocked() && !eng.isDefault ? `<button class="btn sm primary" style="--btn-accent:${esc(accent)}" data-eng-default>${esc(t('eng_set_default'))}</button>` : ''}
+        ${canDelete ? `<button class="btn sm danger" data-eng-del>${esc(t('eng_delete'))}</button>` : ''}
       </div>
     `;
 
     inspectorEl.querySelector('[data-eng-vote]').onclick = async () => {
       const res = await fetch(`/api/p/${encodeURIComponent(slug)}/engines/${encodeURIComponent(eng.id)}/vote`, { method: 'POST' });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) return showToast(data.error || 'No se pudo votar');
+      if (!res.ok) return showToast(data.error || t('eng_vote_err'));
       eng.votes = data.votes;
       renderSelect();
       renderInspector();
-      showToast('Voto añadido al motor');
+      showToast(t('eng_voted'));
     };
 
     inspectorEl.querySelector('[data-eng-fork]').onclick = () => openCollab(eng.id);
@@ -348,8 +366,8 @@ export function createEngineController({
           headers: { Authorization: `Bearer ${getAdminKey()}` }
         });
         const data = await res.json().catch(() => ({}));
-        if (!res.ok) return showToast(data.error || 'No se pudo fijar por defecto');
-        showToast(`"${eng.title}" fijado como motor por defecto`);
+        if (!res.ok) return showToast(data.error || t('eng_default_err'));
+        showToast(t('eng_default_ok', { title: eng.title }));
         if (onReload) await onReload(eng.id);
       };
     }
@@ -357,14 +375,14 @@ export function createEngineController({
     const delBtn = inspectorEl.querySelector('[data-eng-del]');
     if (delBtn) {
       delBtn.onclick = async () => {
-        if (!confirm(`¿Eliminar el motor "${eng.title}"? Esta acción no se puede deshacer.`)) return;
+        if (!confirm(t('eng_del_confirm', { title: eng.title }))) return;
         const res = await fetch(`/api/p/${encodeURIComponent(slug)}/engines/${encodeURIComponent(eng.id)}`, {
           method: 'DELETE',
           headers: { Authorization: `Bearer ${getAdminKey()}` }
         });
         const data = await res.json().catch(() => ({}));
-        if (!res.ok) return showToast(data.error || 'No se pudo eliminar el motor');
-        showToast(`Motor eliminado: ${eng.title}`);
+        if (!res.ok) return showToast(data.error || t('eng_del_err'));
+        showToast(t('eng_del_ok', { title: eng.title }));
         if (onReload) await onReload(data.defaultEngineId);
       };
     }
@@ -398,7 +416,9 @@ export function createEngineController({
   function syncList(nextEngines, nextDefaultId, preferredId = null) {
     engines = nextEngines || [];
     defaultEngineId = nextDefaultId || engines[0]?.id || '';
-    if (countEl) countEl.textContent = `${engines.length} ${engines.length === 1 ? 'motor' : 'motores'}`;
+    if (countEl) {
+      countEl.textContent = engines.length === 1 ? t('eng_count_one') : t('eng_count_many', { n: engines.length });
+    }
     renderSelect();
     const urlEngine = new URLSearchParams(location.search).get('engine');
     const desired = preferredId || activeEngineId || urlEngine || defaultEngineId;

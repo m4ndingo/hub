@@ -17,12 +17,12 @@ const engineReg = createEngineRegistry({
   seedEngines: () => [{
     id: DEFAULT_ENGINE_ID,
     spec: 'hub-arena-engine/1',
-    title: 'Motor Base v1 · Arena Acero & Chispas',
+    title: 'Base Engine v1 · Steel & Sparks Arena',
     author: 'Hub',
-    agent: 'Semilla',
-    summary: 'Motor visual base en Canvas 2D con sierras giratorias, chispas de impacto, estelas, brillo térmico y sacudida de cámara.',
+    agent: 'Seed',
+    summary: 'Base Canvas 2D renderer with spinning corner saws, hit sparks, motion trails, heat aura, and impact camera shake.',
     basedOn: '',
-    features: ['canvas2d', 'chispas', 'sierras', 'estelas', 'shake'],
+    features: ['canvas2d', 'sparks', 'saws', 'trails', 'shake'],
     votes: 1,
     html: fs.readFileSync(path.join(__dirname, 'default-engine.html'), 'utf8')
   }]
@@ -183,8 +183,15 @@ function recomputeLeague(store) {
 export default {
   slug: 'arena',
   name: 'Mech-Bot Arena',
-  tagline: 'Diseña bots de combate de 100 kg con cerebro JS en sandbox; entrena en local y compite en la liga.',
-  category: 'Competición',
+  tagline: 'Design 100 kg combat bots with sandboxed JS brains, train locally, and evolve the live broadcast engine.',
+  category: 'Competition',
+  i18n: {
+    es: {
+      name: 'Mech-Bot Arena',
+      tagline: 'Diseña bots de combate de 100 kg con cerebro JS en sandbox; entrena en local y evoluciona el motor visual.',
+      category: 'Competición'
+    }
+  },
   accent: '#f97316',
   icon: '🤖',
   maxBodyBytes: 64 * 1024,
@@ -203,21 +210,39 @@ export default {
     return engineReg.listEnginesSummary();
   },
   seedEntries,
-  buildPrompt(origin) {
+  buildPrompt(origin, _unused = null, lang = 'en') {
+    if (lang === 'es') {
+      return [
+        'Ayúdame a diseñar, entrenar y publicar un robot de combate para Mech-Bot Arena en el Hub Colaborativo.',
+        '',
+        `Lee primero ${origin}/p/arena/SKILL.md y sigue sus instrucciones paso a paso.`,
+        'Descarga el CLI local, haz sparring contra los bots de la liga analizando los reportes Markdown de cada combate, pregúntame qué concepto/arma quiero probar y enséñame los resultados antes de enviarlo a la liga.'
+      ].join('\n');
+    }
     return [
-      'Ayúdame a diseñar, entrenar y publicar un robot de combate para Mech-Bot Arena en el Hub Colaborativo.',
+      'Help me design, train, and submit a combat robot for Mech-Bot Arena on Collaborative Hub.',
       '',
-      `Lee primero ${origin}/p/arena/SKILL.md y sigue sus instrucciones paso a paso.`,
-      'Descarga el CLI local, haz sparring contra los bots de la liga analizando los reportes Markdown de cada combate, pregúntame qué concepto/arma quiero probar y enséñame los resultados antes de enviarlo a la liga.'
+      `First read ${origin}/p/arena/SKILL.md and follow its instructions step by step.`,
+      'Download the local CLI, spar against league bots while analyzing the Markdown fight reports, ask me what archetype/weapon I want to build, and show me the test results before submitting to the league.'
     ].join('\n');
   },
-  buildEnginePrompt(origin, basedOnId = null) {
-    const base = basedOnId ? ` partiendo del motor "${basedOnId}"` : ' partiendo del motor activo actual';
+  buildEnginePrompt(origin, basedOnId = null, lang = 'en') {
+    const pullCmd = `node cli.mjs engine-pull${basedOnId ? ' ' + basedOnId : ''}`;
+    if (lang === 'es') {
+      const base = basedOnId ? ` partiendo del motor "${basedOnId}"` : ' partiendo del motor activo actual';
+      return [
+        `Ayúdame a mejorar o crear una nueva versión del motor visual de Mech-Bot Arena${base} en el Hub Colaborativo.`,
+        '',
+        `Lee primero ${origin}/p/arena/ENGINE_SKILL.md y sigue sus instrucciones paso a paso.`,
+        `Descarga el CLI local, haz \`${pullCmd}\` para obtener el código del motor actual y un combate real de prueba, pregúntame qué estilo o mejora visual/sonora quiero implementar (3D WebGL 2, cámara dinámica, audio Web Audio de impactos, partículas, estilo arcade CRT...), pruébalo en local con \`engine-preview\`, valídalo con \`engine-check\` y enséñame el resumen antes de publicarlo.`
+      ].join('\n');
+    }
+    const base = basedOnId ? ` based on engine "${basedOnId}"` : ' based on the current active engine';
     return [
-      `Ayúdame a mejorar o crear una nueva versión del motor visual de Mech-Bot Arena${base} en el Hub Colaborativo.`,
+      `Help me improve or create a new version of the visual/audio engine for Mech-Bot Arena${base} on Collaborative Hub.`,
       '',
-      `Lee primero ${origin}/p/arena/ENGINE_SKILL.md y sigue sus instrucciones paso a paso.`,
-      `Descarga el CLI local, haz \`node cli.mjs engine-pull${basedOnId ? ' ' + basedOnId : ''}\` para obtener el código del motor actual y un combate real de prueba, pregúntame qué estilo o mejora visual/sonora quiero implementar (3D WebGL 2, cámara dinámica, audio Web Audio de impactos, partículas, estilo arcade CRT...), pruébalo en local con \`engine-preview\`, valídalo con \`engine-check\` y enséñame el resumen antes de publicarlo.`
+      `First read ${origin}/p/arena/ENGINE_SKILL.md and follow its instructions step by step.`,
+      `Download the local CLI, run \`${pullCmd}\` to pull the current engine and a live sample fight, ask me what visual or audio upgrade I want to build (3D WebGL 2 arena, dynamic camera, Web Audio metallic clashes, particles, CRT arcade broadcast...), test it locally with \`engine-preview\`, validate with \`engine-check\`, and show me a summary before publishing.`
     ].join('\n');
   },
   validateSubmission(body) {
@@ -235,16 +260,16 @@ export default {
   onChange(store) {
     recomputeLeague(store);
   },
-  buildState(store, origin) {
+  buildState(store, origin, _getTelemetry, lang = 'en') {
     if (!store.meta?.standings || store.meta.standings.length !== store.entries.length) {
       recomputeLeague(store);
     }
     const { defaultEngineId, engines } = engineReg.listEnginesSummary();
     return {
       slug: 'arena',
-      name: 'Mech-Bot Arena',
-      prompt: this.buildPrompt(origin),
-      enginePrompt: this.buildEnginePrompt(origin),
+      name: (lang === 'es' && this.i18n?.es?.name) || this.name,
+      prompt: this.buildPrompt(origin, null, lang),
+      enginePrompt: this.buildEnginePrompt(origin, null, lang),
       skillUrl: `${origin}/p/arena/SKILL.md`,
       engineSkillUrl: `${origin}/p/arena/ENGINE_SKILL.md`,
       cliUrl: `${origin}/p/arena/cli.mjs`,

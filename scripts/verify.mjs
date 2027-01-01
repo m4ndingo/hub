@@ -46,7 +46,7 @@ try {
 
   // Check HTML pages, SKILL.md, cli.mjs
   for (const route of [
-    '/', '/api/hub',
+    '/', '/i18n.js', '/api/hub', '/api/hub?lang=es',
     '/p/mundo/', '/p/mundo/SKILL.md', '/p/mundo/ENGINE_SKILL.md', '/p/mundo/cli.mjs',
     '/p/arena/', '/p/arena/SKILL.md', '/p/arena/ENGINE_SKILL.md', '/p/arena/cli.mjs',
     '/p/galeria/', '/p/galeria/SKILL.md', '/p/galeria/ENGINE_SKILL.md', '/p/galeria/cli.mjs',
@@ -254,14 +254,20 @@ try {
   runNode(metaCli, ['engine-check', 'engine.json'], metaDir);
   assert.ok(runNode(metaCli, ['engine-submit', 'engine.json'], metaDir).includes('MOTOR PUBLICADO'));
   runNode(metaCli, ['engine-withdraw', 'engine.key.json'], metaDir);
-  // Verify /api/hub exposes engine capability across ALL projects
+  // Verify /api/hub exposes engine capability across ALL projects + EN default / ES optional
   const hubSummary = await (await fetch(`${ORIGIN}/api/hub`)).json();
+  assert.equal(hubSummary.lang, 'en');
+  assert.equal(hubSummary.projects.find((p) => p.slug === 'mundo')?.name, '3D Archipelago');
   for (const proj of hubSummary.projects) {
     assert.ok(proj.engineCount >= 1, `${proj.slug} debe tener al menos 1 motor`);
-    assert.ok(proj.enginePrompt.length > 40, `${proj.slug} debe exponer enginePrompt`);
+    assert.ok(proj.enginePrompt.includes('Help me'), `${proj.slug} default enginePrompt debe estar en inglés`);
     assert.ok(proj.engineSkillUrl.endsWith('/ENGINE_SKILL.md'), `${proj.slug} debe exponer engineSkillUrl`);
   }
-  console.log('6. CLI, telemetría, votos y motores de Meta-Hub + /api/hub universal verificados');
+  const hubEs = await (await fetch(`${ORIGIN}/api/hub?lang=es`)).json();
+  assert.equal(hubEs.lang, 'es');
+  assert.equal(hubEs.projects.find((p) => p.slug === 'mundo')?.name, 'Archipiélago 3D');
+  assert.ok(hubEs.projects.every((p) => p.enginePrompt.includes('Ayúdame')), 'lang=es debe devolver prompts en español');
+  console.log('6. CLI, telemetría, votos, motores de Meta-Hub e i18n EN/ES verificados');
 
   // Test ADMIN_KEY check endpoint
   const admNo = await (await fetch(`${ORIGIN}/api/admin/check`)).json();
