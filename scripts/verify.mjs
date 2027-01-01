@@ -88,6 +88,20 @@ try {
   runNode(mundoCli, ['check', 'parcel.json'], mundoDir);
   const subM = runNode(mundoCli, ['submit', 'parcel.json'], mundoDir);
   assert.ok(subM.includes('PUBLICADA'));
+  const parcelKey = path.join(mundoDir, 'parcel.key.json');
+  const originalKey = fs.readFileSync(parcelKey, 'utf8');
+  fs.writeFileSync(path.join(mundoDir, 'second.json'), JSON.stringify({ ...v2Parcel, x: -7, y: -7 }));
+  assert.throws(() => runNode(mundoCli, ['submit', 'second.json'], mundoDir), /Ya existe parcel\.key\.json/);
+  assert.equal(fs.readFileSync(parcelKey, 'utf8'), originalKey);
+  assert.equal(JSON.parse(runNode(mundoCli, ['neighbors', '-7', '-7'], mundoDir)).target.occupied, false);
+  const otherDir = path.join(mundoDir, 'other');
+  fs.mkdirSync(otherDir);
+  fs.copyFileSync(path.join(mundoDir, 'parcel.json'), path.join(otherDir, 'parcel.json'));
+  assert.throws(() => runNode(mundoCli, ['submit', 'parcel.json'], otherDir));
+  assert.equal(fs.existsSync(path.join(otherDir, 'parcel.key.json')), false);
+  fs.copyFileSync(path.join(mundoDir, 'second.json'), path.join(otherDir, 'parcel.json'));
+  runNode(mundoCli, ['submit', 'parcel.json'], otherDir);
+  runNode(mundoCli, ['withdraw'], otherDir);
   runNode(mundoCli, ['update', 'parcel.json'], mundoDir);
   runNode(mundoCli, ['withdraw', 'parcel.key.json'], mundoDir);
 

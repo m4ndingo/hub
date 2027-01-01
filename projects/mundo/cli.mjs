@@ -87,13 +87,28 @@ async function cmdSubmit(file) {
     for (const err of checked.errors) console.error('  -', err);
     process.exit(1);
   }
-  const out = await apiJson(`${API}/entries`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(checked.value)
-  });
   const keyFile = path.join(path.dirname(path.resolve(file)), 'parcel.key.json');
-  fs.writeFileSync(keyFile, JSON.stringify({ id: out.id, key: out.key, origin: ORIGIN }, null, 2));
+  // Reserve the legacy path exclusively before POST, including parallel submissions.
+  let fd;
+  try {
+    fd = fs.openSync(keyFile, 'wx', 0o600);
+  } catch (err) {
+    if (err.code !== 'EEXIST') throw err;
+    throw new Error('Ya existe parcel.key.json. Usa update para editar o una carpeta distinta para otra parcela.');
+  }
+  let out;
+  try {
+    out = await apiJson(`${API}/entries`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(checked.value)
+    });
+    if (!out.id || !out.key) throw new Error('El Hub no devolvió la clave. Comprueba el mapa antes de reintentar.');
+    fs.writeFileSync(fd, JSON.stringify({ id: out.id, key: out.key, origin: ORIGIN }, null, 2));
+  } finally {
+    fs.closeSync(fd);
+    if (!out) fs.unlinkSync(keyFile);
+  }
   console.log(`PUBLICADA: ${out.viewUrl}`);
   console.log(`Clave guardada en ${keyFile} (no la compartas).`);
 }

@@ -91,7 +91,7 @@ Summarize what you built (coordinates, objects, materials/lights/terrain, neighb
 ```bash
 node cli.mjs submit parcel.json
 ```
-- `submit` saves your private edit key in `parcel.key.json` (do not share it).
+- Use a separate directory for each parcel. Before sending, `submit` reserves `parcel.key.json` next to the input file. It stops if the file already exists. Keep this private edit key safe, even after withdrawal.
 - To update later: `node cli.mjs update parcel.json`.
 - To withdraw: `node cli.mjs withdraw parcel.key.json`.
 
