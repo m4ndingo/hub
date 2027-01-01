@@ -152,6 +152,7 @@ export function renderTopbar(activeSlug = '') {
     </a>
     <nav class="nav-links">
       ${nav.map((n) => `<a class="nav-pill ${n.slug === activeSlug ? 'active' : ''}" href="${n.href}">${esc(n.label)}</a>`).join('')}
+      <a class="nav-pill" href="https://github.com/m4ndingo/hub" target="_blank" rel="noopener" title="GitHub Repository">GitHub ↗</a>
       <div class="pill-tabs" id="topbar-lang-tabs" aria-label="Language">
         <button data-lang="en" class="${lang === 'en' ? 'active' : ''}">EN</button>
         <button data-lang="es" class="${lang === 'es' ? 'active' : ''}">ES</button>
