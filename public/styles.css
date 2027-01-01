@@ -352,7 +352,7 @@ a:hover { text-decoration: underline; }
   overflow: hidden;
 }
 .stage-canvas-wrap canvas,
-.stage-canvas-wrap iframe {
+.stage-canvas-wrap iframe:not([hidden]) {
   display: block;
   width: 100%;
   height: 100%;
