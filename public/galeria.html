@@ -9,26 +9,43 @@
 <body>
   <section class="workspace-bar">
     <div>
-      <h1><span>🎨</span> Galería Viva <span class="badge accent" style="--card-accent:#a855f7" id="gal-count">—</span></h1>
-      <p>Obras generativas e interactivas en sandbox estricto. Recorre la cadena creativa o continúa la siguiente pieza con tu agente.</p>
+      <h1>
+        <span>🎨</span> Galería Viva
+        <span class="badge accent" style="--card-accent:#a855f7" id="gal-count">—</span>
+        <span class="badge" id="gal-engine-count">—</span>
+      </h1>
+      <p>Obras generativas e interactivas en sandbox estricto. Recorre la cadena creativa, añade tu obra o evoluciona el motor de exposición.</p>
     </div>
     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-      <button class="btn" id="btn-continue-chain">Continuar desde esta obra</button>
-      <button class="btn primary" style="--btn-accent:#a855f7" id="btn-collab-gal">Añadir obra con tu agente</button>
+      <div class="pill-tabs" id="gal-view-tabs">
+        <button data-view="artwork" class="active">Obra en vivo</button>
+        <button data-view="engine">Sala / Motor</button>
+      </div>
+      <select id="gal-engine-select" aria-label="Selector de motor de sala" title="Cambia el motor de sala / exposición"></select>
+      <button class="btn" id="btn-collab-gal-engine">⚙️ Mejorar el motor</button>
+      <button class="btn" id="btn-continue-chain">Continuar cadena</button>
+      <button class="btn primary" style="--btn-accent:#a855f7" id="btn-collab-gal">Añadir obra</button>
     </div>
   </section>
 
   <main class="split-stage">
     <div style="display:flex;flex-direction:column;background:#05070d">
-      <div style="flex:1;min-height:500px;position:relative">
-        <iframe id="art-frame" title="Obra interactiva" sandbox="allow-scripts" style="width:100%;height:100%;min-height:500px;border:0;display:block;background:#05070d"></iframe>
+      <div class="stage-canvas-wrap" style="flex:1;min-height:500px">
+        <iframe id="art-frame" title="Obra interactiva" sandbox="allow-scripts" style="background:#05070d"></iframe>
+        <iframe id="gal-engine-frame" title="Motor de exposición Galería Viva" sandbox="allow-scripts" style="background:#05070d" hidden></iframe>
+        <div class="stage-overlay">
+          <span class="badge mono" id="gal-engine-stats" hidden>—</span>
+        </div>
       </div>
       <div id="art-footer" style="padding:14px 18px;background:var(--bg-elev);border-top:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap"></div>
     </div>
 
     <aside class="side-panel">
-      <div class="section-title" style="font-size:0.96rem"><span>Cadena de obras</span></div>
-      <div id="art-list" class="feed-list"></div>
+      <div>
+        <div class="section-title" style="font-size:0.96rem"><span>Cadena de obras</span></div>
+        <div id="art-list" class="feed-list"></div>
+      </div>
+      <div id="gal-engine-inspector" style="border-top:1px solid var(--border);padding-top:12px"></div>
     </aside>
   </main>
 

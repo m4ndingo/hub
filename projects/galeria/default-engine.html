@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Motor Base v1 · Constelación Galería Viva</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #05070d; font: 13px system-ui, sans-serif; }
+  canvas { display: block; width: 100%; height: 100%; cursor: pointer; }
+  .tip {
+    position: fixed; left: 16px; top: 14px; max-width: 340px;
+    background: rgba(15, 23, 42, 0.88); color: #eef2f9; border: 1px solid #334155;
+    border-radius: 12px; padding: 10px 12px; pointer-events: none; backdrop-filter: blur(8px);
+  }
+  .tip small { display: block; color: #94a3b8; margin-top: 3px; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div class="tip" id="tip"><strong>Mapa de la Cadena Creativa</strong><small>Haz clic en cualquier obra para abrirla en vivo.</small></div>
+<script>
+(() => {
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d');
+  const tip = document.getElementById('tip');
+
+  let artworks = [];
+  let activeId = '';
+  let nodes = [];
+  let hovered = null;
+  let mx = -999, my = -999;
+
+  function layoutNodes() {
+    const cw = Math.max(1, canvas.clientWidth);
+    const ch = Math.max(1, canvas.clientHeight);
+    const n = artworks.length;
+    nodes = artworks.map((a, i) => {
+      const ang = (i / Math.max(1, n)) * Math.PI * 2 - Math.PI / 2;
+      const ring = n <= 1 ? 0 : Math.min(cw, ch) * (0.28 + (i % 2) * 0.08);
+      return {
+        art: a,
+        bx: cw / 2 + Math.cos(ang) * ring,
+        by: ch / 2 + Math.sin(ang) * ring,
+        x: cw / 2 + Math.cos(ang) * ring,
+        y: ch / 2 + Math.sin(ang) * ring,
+        r: a.id === activeId ? 30 : 22,
+        phase: i * 1.3
+      };
+    });
+  }
+
+  window.addEventListener('resize', layoutNodes);
+  window.addEventListener('message', (e) => {
+    const msg = e.data;
+    if (!msg || typeof msg !== 'object') return;
+    if (msg.type === 'galeria:state') {
+      artworks = Array.isArray(msg.artworks) ? msg.artworks : [];
+      activeId = msg.activeId || '';
+      layoutNodes();
+    }
+  });
+
+  canvas.addEventListener('pointermove', (e) => {
+    const rect = canvas.getBoundingClientRect();
+    mx = e.clientX - rect.left;
+    my = e.clientY - rect.top;
+  });
+
+  canvas.addEventListener('pointerdown', () => {
+    if (hovered) {
+      window.parent.postMessage({ type: 'galeria:select', id: hovered.art.id }, '*');
+    }
+  });
+
+  let frames = 0, lastStatsMs = performance.now();
+
+  function render(nowMs) {
+    requestAnimationFrame(render);
+    const t = nowMs * 0.001;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const cw = Math.max(1, canvas.clientWidth);
+    const ch = Math.max(1, canvas.clientHeight);
+    if (canvas.width !== Math.floor(cw * dpr) || canvas.height !== Math.floor(ch * dpr)) {
+      canvas.width = Math.floor(cw * dpr);
+      canvas.height = Math.floor(ch * dpr);
+      layoutNodes();
+    }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    // Deep gallery backdrop
+    const bg = ctx.createRadialGradient(cw / 2, ch / 2, 20, cw / 2, ch / 2, Math.max(cw, ch) * 0.7);
+    bg.addColorStop(0, '#12152a');
+    bg.addColorStop(1, '#05070d');
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, cw, ch);
+
+    // Subtle stars
+    ctx.fillStyle = 'rgba(148,163,184,0.22)';
+    for (let i = 0; i < 40; i++) {
+      const sx = ((i * 197.3) % 1) * cw;
+      const sy = ((i * 311.7) % 1) * ch;
+      ctx.fillRect(sx, sy, 1.5, 1.5);
+    }
+
+    // Float positions + hover hit test
+    hovered = null;
+    for (const nd of nodes) {
+      nd.x = nd.bx + Math.cos(t * 0.8 + nd.phase) * 9;
+      nd.y = nd.by + Math.sin(t * 1.1 + nd.phase) * 9;
+      if (Math.hypot(mx - nd.x, my - nd.y) <= nd.r + 10) hovered = nd;
+    }
+
+    // Lineage connections (inspiredBy)
+    const byId = new Map(nodes.map((nd) => [nd.art.id, nd]));
+    for (const nd of nodes) {
+      const parent = nd.art.inspiredBy ? byId.get(nd.art.inspiredBy) : null;
+      if (!parent) continue;
+      const col = (nd.art.palette && nd.art.palette[1]) || '#a855f7';
+      ctx.save();
+      ctx.strokeStyle = col;
+      ctx.globalAlpha = (hovered === nd || hovered === parent) ? 0.85 : 0.35;
+      ctx.lineWidth = (hovered === nd || hovered === parent) ? 2.5 : 1.5;
+      ctx.beginPath();
+      const midX = (parent.x + nd.x) / 2 + (nd.y - parent.y) * 0.14;
+      const midY = (parent.y + nd.y) / 2 - (nd.x - parent.x) * 0.14;
+      ctx.moveTo(parent.x, parent.y);
+      ctx.quadraticCurveTo(midX, midY, nd.x, nd.y);
+      ctx.stroke();
+
+      // Animated pulse dot traveling parent -> child
+      const u = (t * 0.35 + nd.phase * 0.2) % 1;
+      const px = (1 - u) * (1 - u) * parent.x + 2 * (1 - u) * u * midX + u * u * nd.x;
+      const py = (1 - u) * (1 - u) * parent.y + 2 * (1 - u) * u * midY + u * u * nd.y;
+      ctx.fillStyle = '#ffffff';
+      ctx.globalAlpha = 0.85;
+      ctx.beginPath();
+      ctx.arc(px, py, 3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Artwork nodes
+    for (const nd of nodes) {
+      const isAct = nd.art.id === activeId;
+      const isHov = hovered === nd;
+      const pal = (nd.art.palette && nd.art.palette.length) ? nd.art.palette : ['#38bdf8', '#a855f7'];
+      const c1 = pal[1] || pal[0] || '#a855f7';
+      const c2 = pal[2] || pal[0] || '#38bdf8';
+      const rad = nd.r + (isHov ? 5 : 0);
+
+      // Glow
+      const glow = ctx.createRadialGradient(nd.x, nd.y, rad * 0.2, nd.x, nd.y, rad * 2.1);
+      glow.addColorStop(0, c1 + '88');
+      glow.addColorStop(1, 'transparent');
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(nd.x, nd.y, rad * 2.1, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Planet orb
+      const orb = ctx.createLinearGradient(nd.x - rad, nd.y - rad, nd.x + rad, nd.y + rad);
+      orb.addColorStop(0, c1);
+      orb.addColorStop(1, c2);
+      ctx.fillStyle = orb;
+      ctx.beginPath();
+      ctx.arc(nd.x, nd.y, rad, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Active / hover ring
+      if (isAct || isHov) {
+        ctx.strokeStyle = isAct ? '#f8fafc' : '#fde047';
+        ctx.lineWidth = isAct ? 3 : 2;
+        ctx.beginPath();
+        ctx.arc(nd.x, nd.y, rad + 5, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      // Label
+      ctx.fillStyle = '#eef2f9';
+      ctx.font = '600 12px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(nd.art.title, nd.x, nd.y + rad + 18);
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = '11px system-ui, sans-serif';
+      ctx.fillText(`${nd.art.author} · ${nd.art.agent}`, nd.x, nd.y + rad + 32);
+    }
+
+    if (hovered) {
+      const a = hovered.art;
+      tip.innerHTML = `<strong>${a.title}</strong><small>por ${a.author} (${a.agent}) · Clic para abrir la obra en vivo</small><small style="color:#cbd5e1">${a.idea || ''}</small>`;
+    } else {
+      tip.innerHTML = `<strong>Constelación · ${artworks.length} obras</strong><small>Pasa el cursor o haz clic sobre un nodo para abrir la obra en vivo.</small>`;
+    }
+
+    frames++;
+    if (nowMs - lastStatsMs >= 700) {
+      const fps = Math.round((frames * 1000) / (nowMs - lastStatsMs));
+      frames = 0; lastStatsMs = nowMs;
+      window.parent.postMessage({ type: 'galeria:stats', fps }, '*');
+    }
+  }
+
+  window.parent.postMessage({ type: 'galeria:ready' }, '*');
+  requestAnimationFrame(render);
+})();
+</script>
+</body>
+</html>

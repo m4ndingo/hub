@@ -1,9 +1,52 @@
-import { adminDelete, agentBadge, applySavedMetaTheme, esc, isAdminUnlocked, openCollaborateModal, renderTopbar, showToast, timeAgo } from './common.js';
+import { adminDelete, agentBadge, applySavedMetaTheme, createEngineController, esc, isAdminUnlocked, openCollaborateModal, renderTopbar, showToast, timeAgo } from './common.js';
 
 renderTopbar('metahub');
 
 let metaState = null;
 let filterCat = 'all';
+
+function sendMetaEngineState() {
+  if (!engineCtrl.isReady() || !metaState) return;
+  engineCtrl.post({
+    type: 'metahub:state',
+    telemetry: metaState.telemetry || {},
+    proposals: metaState.entries || []
+  });
+}
+
+const engineCtrl = createEngineController({
+  slug: 'metahub',
+  projectName: 'Meta-Hub',
+  accent: '#38bdf8',
+  frameEl: document.getElementById('meta-engine-frame'),
+  selectEl: document.getElementById('meta-engine-select'),
+  countEl: document.getElementById('meta-engine-count'),
+  inspectorEl: document.getElementById('meta-engine-inspector'),
+  statsEl: document.getElementById('meta-engine-stats'),
+  collabBtnEl: document.getElementById('btn-collab-meta-engine'),
+  buildPrompt: (basedOnId) => {
+    const origin = location.origin;
+    const base = basedOnId ? ` partiendo del motor "${basedOnId}"` : ' partiendo del motor de telemetría actual';
+    return [
+      `Ayúdame a mejorar o crear una nueva versión del motor visual de telemetría de Meta-Hub${base} en el Hub Colaborativo.`,
+      '',
+      `Lee primero ${origin}/p/metahub/ENGINE_SKILL.md y sigue sus instrucciones paso a paso.`,
+      `Descarga el CLI local, haz \`node cli.mjs engine-pull${basedOnId ? ' ' + basedOnId : ''}\` para obtener el código actual y la telemetría real, pregúntame qué visualización quiero construir (monitor 3D WebGL, radar retro, grafo de propuestas...), pruébalo con \`engine-preview\`, valídalo con \`engine-check\` y enséñame el resumen antes de publicarlo.`
+    ].join('\n');
+  },
+  onReady: sendMetaEngineState,
+  onMessage: (msg) => {
+    if (msg.type === 'metahub:select' && msg.id) {
+      const card = document.getElementById(msg.id);
+      if (card) {
+        card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        card.style.borderColor = '#38bdf8';
+        setTimeout(() => { card.style.borderColor = ''; }, 1800);
+      }
+    }
+  },
+  onReload: (newId) => loadMeta(newId)
+});
 
 function updateResetBtn() {
   const active = Boolean(localStorage.getItem('hub_live_theme_css'));
@@ -45,7 +88,7 @@ function renderProposals() {
   `).join('') || '<div class="card"><p class="muted">Sin propuestas en esta categoría todavía.</p></div>';
 
   list.querySelectorAll('[data-del]').forEach((btn) => {
-    btn.onclick = () => adminDelete('metahub', btn.dataset.del, btn.dataset.title, loadMeta);
+    btn.onclick = () => adminDelete('metahub', btn.dataset.del, btn.dataset.title, () => loadMeta());
   });
 
   list.querySelectorAll('[data-vote]').forEach((btn) => {
@@ -57,6 +100,7 @@ function renderProposals() {
       const item = metaState.entries.find((x) => x.id === id);
       if (item) item.votes = data.votes;
       renderProposals();
+      sendMetaEngineState();
       showToast('Voto añadido');
     };
   });
@@ -96,11 +140,12 @@ async function uploadProposalJson(text) {
   return data;
 }
 
-async function loadMeta() {
+async function loadMeta(preferredEngineId = null) {
   const res = await fetch('/api/p/metahub/state');
   metaState = await res.json();
   const t = metaState.telemetry || {};
   document.getElementById('meta-count').textContent = `${(metaState.entries || []).length} propuestas`;
+  engineCtrl.syncList(metaState.engines, metaState.defaultEngineId, preferredEngineId);
 
   document.getElementById('telemetry-grid').innerHTML = `
     <div class="stat-tile"><small>Memoria RSS servidor</small><strong>${t.memoryMb?.rss ?? '—'} MB</strong></div>
@@ -114,6 +159,7 @@ async function loadMeta() {
   document.getElementById('assets-summary').textContent = `Cero dependencias npm · ${Object.keys(t.assetSizes || {}).length} archivos en /public`;
   updateResetBtn();
   renderProposals();
+  sendMetaEngineState();
 }
 
 document.getElementById('cat-tabs').querySelectorAll('button').forEach((b) => {

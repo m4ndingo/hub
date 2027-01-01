@@ -24,12 +24,14 @@ async function loadHub() {
       </div>
       <div class="card-meta">
         <span>${p.totalEntries} piezas (${p.communityEntries} comunidad)</span>
+        ${p.engineCount ? `<span>· ${p.engineCount} ${p.engineCount === 1 ? 'motor' : 'motores'}</span>` : ''}
         <span>·</span>
         <span>${timeAgo(p.updatedAt)}</span>
       </div>
       <div class="card-actions">
         <a class="btn primary" style="--btn-accent:${esc(p.accent)}" href="${esc(p.url)}">Explorar</a>
         <button class="btn" data-collab="${esc(p.slug)}">Copiar prompt</button>
+        ${p.enginePrompt ? `<button class="btn ghost sm" data-engine="${esc(p.slug)}">⚙️ Mejorar motor</button>` : ''}
         <a class="btn ghost sm" href="${esc(p.skillUrl)}" target="_blank" rel="noopener">SKILL.md</a>
       </div>
     `;
@@ -41,6 +43,18 @@ async function loadHub() {
         cliUrl: p.cliUrl
       });
     };
+    const engBtn = card.querySelector('[data-engine]');
+    if (engBtn) {
+      engBtn.onclick = () => {
+        openCollaborateModal({
+          title: `Mejorar el motor de ${p.name}`,
+          subtitle: 'Copia este prompt en cualquier agente para descargar el motor actual, mejorarlo y publicarlo en vivo.',
+          prompt: p.enginePrompt,
+          skillUrl: p.engineSkillUrl,
+          cliUrl: p.cliUrl
+        });
+      };
+    }
     grid.appendChild(card);
   }
 

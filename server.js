@@ -135,6 +135,7 @@ function buildHubSummary(origin) {
         updatedAt: e.updatedAt || e.createdAt
       });
     }
+    const engInfo = typeof p.listEnginesSummary === 'function' ? p.listEnginesSummary() : null;
     return {
       slug: p.slug,
       name: p.name,
@@ -144,8 +145,11 @@ function buildHubSummary(origin) {
       icon: p.icon,
       url: `/p/${p.slug}/`,
       skillUrl: `${origin}/p/${p.slug}/SKILL.md`,
+      engineSkillUrl: engInfo ? `${origin}/p/${p.slug}/ENGINE_SKILL.md` : '',
       cliUrl: `${origin}/p/${p.slug}/cli.mjs`,
       prompt: p.buildPrompt(origin),
+      enginePrompt: typeof p.buildEnginePrompt === 'function' ? p.buildEnginePrompt(origin) : '',
+      engineCount: engInfo ? engInfo.engines.length : 0,
       totalEntries: publicEntries.length,
       communityEntries: communityCount,
       updatedAt: store.updatedAt

@@ -49,8 +49,8 @@ try {
     '/', '/api/hub',
     '/p/mundo/', '/p/mundo/SKILL.md', '/p/mundo/ENGINE_SKILL.md', '/p/mundo/cli.mjs',
     '/p/arena/', '/p/arena/SKILL.md', '/p/arena/ENGINE_SKILL.md', '/p/arena/cli.mjs',
-    '/p/galeria/', '/p/galeria/SKILL.md', '/p/galeria/cli.mjs',
-    '/p/metahub/', '/p/metahub/SKILL.md', '/p/metahub/cli.mjs'
+    '/p/galeria/', '/p/galeria/SKILL.md', '/p/galeria/ENGINE_SKILL.md', '/p/galeria/cli.mjs',
+    '/p/metahub/', '/p/metahub/SKILL.md', '/p/metahub/ENGINE_SKILL.md', '/p/metahub/cli.mjs'
   ]) {
     const r = await fetch(`${ORIGIN}${route}`);
     assert.equal(r.status, 200, `GET ${route} devolvió ${r.status}`);
@@ -214,7 +214,16 @@ try {
     })
   });
   assert.equal(badArt.status, 400, 'Debe rechazar obra con script externo');
-  console.log('5. CLI y CSP sandbox de Galería Viva verificados');
+  // Test GALERIA ENGINES via downloaded cli.mjs
+  assert.ok(runNode(galCli, ['engines'], galDir).includes('geng_base_v1'));
+  const gBaseFrame = await fetch(`${ORIGIN}/p/galeria/engine-frame/geng_base_v1`);
+  assert.equal(gBaseFrame.status, 200);
+  assert.ok((gBaseFrame.headers.get('content-security-policy') || '').includes("default-src 'none'"));
+  runNode(galCli, ['engine-pull'], galDir);
+  runNode(galCli, ['engine-check', 'engine.json'], galDir);
+  assert.ok(runNode(galCli, ['engine-submit', 'engine.json'], galDir).includes('MOTOR PUBLICADO'));
+  runNode(galCli, ['engine-withdraw', 'engine.key.json'], galDir);
+  console.log('5. CLI, CSP sandbox y motores de exposición de Galería Viva verificados');
 
   // Test METAHUB via downloaded cli.mjs
   const metaDir = path.join(tmpCli, 'metahub');
@@ -236,7 +245,23 @@ try {
   const voteOut = runNode(metaCli, ['vote', mKey.id], metaDir);
   assert.ok(voteOut.includes('Total votos'));
   runNode(metaCli, ['withdraw', 'proposal.key.json'], metaDir);
-  console.log('6. CLI, telemetría y votos de Meta-Hub verificados');
+  // Test METAHUB ENGINES via downloaded cli.mjs
+  assert.ok(runNode(metaCli, ['engines'], metaDir).includes('meng_base_v1'));
+  const mBaseFrame = await fetch(`${ORIGIN}/p/metahub/engine-frame/meng_base_v1`);
+  assert.equal(mBaseFrame.status, 200);
+  assert.ok((mBaseFrame.headers.get('content-security-policy') || '').includes("default-src 'none'"));
+  runNode(metaCli, ['engine-pull'], metaDir);
+  runNode(metaCli, ['engine-check', 'engine.json'], metaDir);
+  assert.ok(runNode(metaCli, ['engine-submit', 'engine.json'], metaDir).includes('MOTOR PUBLICADO'));
+  runNode(metaCli, ['engine-withdraw', 'engine.key.json'], metaDir);
+  // Verify /api/hub exposes engine capability across ALL projects
+  const hubSummary = await (await fetch(`${ORIGIN}/api/hub`)).json();
+  for (const proj of hubSummary.projects) {
+    assert.ok(proj.engineCount >= 1, `${proj.slug} debe tener al menos 1 motor`);
+    assert.ok(proj.enginePrompt.length > 40, `${proj.slug} debe exponer enginePrompt`);
+    assert.ok(proj.engineSkillUrl.endsWith('/ENGINE_SKILL.md'), `${proj.slug} debe exponer engineSkillUrl`);
+  }
+  console.log('6. CLI, telemetría, votos y motores de Meta-Hub + /api/hub universal verificados');
 
   // Test ADMIN_KEY check endpoint
   const admNo = await (await fetch(`${ORIGIN}/api/admin/check`)).json();

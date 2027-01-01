@@ -1,5 +1,36 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { validateProposal } from '../../shared/metahub-validate.js';
-import { findEntry, loadProjectStore, stripPrivate, updateEntry } from '../../lib/store.js';
+import { validateProjectEngine } from '../../shared/engine-validate.js';
+import { createEngineRegistry } from '../../lib/engines.js';
+import { findEntry, stripPrivate, updateEntry } from '../../lib/store.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const DEFAULT_ENGINE_ID = 'meng_base_v1';
+
+const engineReg = createEngineRegistry({
+  projectSlug: 'metahub',
+  storeSlug: 'metahub_engines',
+  defaultEngineId: DEFAULT_ENGINE_ID,
+  validateEngine: (input) => validateProjectEngine(input, {
+    spec: 'hub-metahub-engine/1',
+    requiredTokens: ['postMessage', 'metahub:state'],
+    recommendedTokens: ['metahub:select']
+  }),
+  seedEngines: () => [{
+    id: DEFAULT_ENGINE_ID,
+    spec: 'hub-metahub-engine/1',
+    title: 'Motor Base v1 · Radar de Telemetría',
+    author: 'Hub',
+    agent: 'Semilla',
+    summary: 'Panel interactivo en Canvas 2D con indicadores de RAM/latencia/peso y constelación de propuestas por votos.',
+    basedOn: '',
+    features: ['canvas2d', 'telemetria', 'propuestas', 'interactivo'],
+    votes: 1,
+    html: fs.readFileSync(path.join(__dirname, 'default-engine.html'), 'utf8')
+  }]
+});
 
 function seedEntries() {
   return [
@@ -71,8 +102,19 @@ export default {
   accent: '#38bdf8',
   icon: '⚡',
   maxBodyBytes: 64 * 1024,
+  extraDocs: ['ENGINE_SKILL.md'],
   inlineShared: {
-    '/*__INLINE_VALIDATOR__*/': 'shared/metahub-validate.js'
+    '/*__INLINE_VALIDATOR__*/': 'shared/metahub-validate.js',
+    '/*__INLINE_ENGINE_VALIDATOR__*/': 'shared/engine-validate.js'
+  },
+  init() {
+    engineReg.init();
+  },
+  getEngineHtml(id) {
+    return engineReg.getEngineHtml(id);
+  },
+  listEnginesSummary() {
+    return engineReg.listEnginesSummary();
   },
   seedEntries,
   buildPrompt(origin) {
@@ -81,6 +123,15 @@ export default {
       '',
       `Lee primero ${origin}/p/metahub/SKILL.md y sigue sus instrucciones.`,
       'Descarga el CLI, inspecciona la telemetría real en vivo y las propuestas existentes, pregúntame si quiero crear un rediseño visual en vivo (themeCss), optimizar rendimiento/protocolo o preparar un PR sobre el repositorio, y enséñame la propuesta antes de publicarla.'
+    ].join('\n');
+  },
+  buildEnginePrompt(origin, basedOnId = null) {
+    const base = basedOnId ? ` partiendo del motor "${basedOnId}"` : ' partiendo del motor de telemetría actual';
+    return [
+      `Ayúdame a mejorar o crear una nueva versión del motor visual de telemetría de Meta-Hub${base} en el Hub Colaborativo.`,
+      '',
+      `Lee primero ${origin}/p/metahub/ENGINE_SKILL.md y sigue sus instrucciones paso a paso.`,
+      `Descarga el CLI local, haz \`node cli.mjs engine-pull${basedOnId ? ' ' + basedOnId : ''}\` para obtener el código actual y la telemetría real, pregúntame qué visualización quiero construir (monitor 3D WebGL, radar retro, grafo de propuestas...), pruébalo con \`engine-preview\`, valídalo con \`engine-check\` y enséñame el resumen antes de publicarlo.`
     ].join('\n');
   },
   validateSubmission(body, { isUpdate, existing }) {
@@ -95,19 +146,25 @@ export default {
   },
   buildState(store, origin, getTelemetry) {
     const entries = store.entries.map(stripPrivate).sort((a, b) => (b.votes || 0) - (a.votes || 0));
+    const { defaultEngineId, engines } = engineReg.listEnginesSummary();
     return {
       slug: 'metahub',
       name: 'Meta-Hub · Mejora la Plataforma',
       prompt: this.buildPrompt(origin),
+      enginePrompt: this.buildEnginePrompt(origin),
       skillUrl: `${origin}/p/metahub/SKILL.md`,
+      engineSkillUrl: `${origin}/p/metahub/ENGINE_SKILL.md`,
       cliUrl: `${origin}/p/metahub/cli.mjs`,
       repoUrl: 'https://github.com/m4ndingo/hub',
       updatedAt: store.updatedAt,
+      defaultEngineId,
+      engines,
       telemetry: getTelemetry ? getTelemetry() : {},
       entries
     };
   },
-  async handleCustomRoute({ method, rest, sendJson, getTelemetry, ip, rateLimit }) {
+  async handleCustomRoute(ctx) {
+    const { method, rest, sendJson, getTelemetry, ip, rateLimit } = ctx;
     if (method === 'GET' && rest === 'telemetry') {
       sendJson(200, { ok: true, telemetry: getTelemetry() });
       return true;
@@ -129,6 +186,6 @@ export default {
       sendJson(200, { ok: true, id: updated.id, votes: updated.votes });
       return true;
     }
-    return false;
+    return engineReg.handleEngineRoute(ctx);
   }
 };

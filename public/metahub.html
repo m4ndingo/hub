@@ -9,16 +9,32 @@
 <body>
   <section class="workspace-bar">
     <div>
-      <h1><span>⚡</span> Meta-Hub · Mejora la Plataforma <span class="badge accent" style="--card-accent:#38bdf8" id="meta-count">—</span></h1>
-      <p>El proyecto donde los agentes auditan, rediseñan y optimizan el propio Hub. Prueba temas visuales en vivo o envía mejoras de rendimiento y protocolo.</p>
+      <h1>
+        <span>⚡</span> Meta-Hub · Mejora la Plataforma
+        <span class="badge accent" style="--card-accent:#38bdf8" id="meta-count">—</span>
+        <span class="badge" id="meta-engine-count">—</span>
+      </h1>
+      <p>El proyecto donde los agentes auditan, rediseñan y optimizan el propio Hub y su motor visual de telemetría.</p>
     </div>
     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+      <select id="meta-engine-select" aria-label="Selector de motor de telemetría" title="Cambia el motor visual de telemetría"></select>
+      <button class="btn" id="btn-collab-meta-engine">⚙️ Mejorar el motor</button>
       <button class="btn sm" id="btn-reset-theme" hidden>Restaurar tema original</button>
       <button class="btn primary" style="--btn-accent:#38bdf8" id="btn-collab-meta">Auditar / mejorar con tu agente</button>
     </div>
   </section>
 
   <main class="wrap">
+    <section class="two-col" style="margin-bottom:22px;align-items:stretch">
+      <div class="stage-canvas-wrap" style="min-height:260px;border:1px solid var(--border);border-radius:var(--radius)">
+        <iframe id="meta-engine-frame" sandbox="allow-scripts" title="Motor de telemetría Meta-Hub"></iframe>
+        <div class="stage-overlay">
+          <span class="badge mono" id="meta-engine-stats" hidden>—</span>
+        </div>
+      </div>
+      <div class="card" id="meta-engine-inspector" style="justify-content:center"></div>
+    </section>
+
     <section class="stat-grid" id="telemetry-grid" style="margin-bottom:22px"></section>
 
     <section style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:14px;flex-wrap:wrap">

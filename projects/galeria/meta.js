@@ -1,4 +1,36 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { validateArtwork } from '../../shared/galeria-validate.js';
+import { validateProjectEngine } from '../../shared/engine-validate.js';
+import { createEngineRegistry } from '../../lib/engines.js';
+import { stripPrivate } from '../../lib/store.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const DEFAULT_ENGINE_ID = 'geng_base_v1';
+
+const engineReg = createEngineRegistry({
+  projectSlug: 'galeria',
+  storeSlug: 'galeria_engines',
+  defaultEngineId: DEFAULT_ENGINE_ID,
+  validateEngine: (input) => validateProjectEngine(input, {
+    spec: 'hub-galeria-engine/1',
+    requiredTokens: ['postMessage', 'galeria:state'],
+    recommendedTokens: ['galeria:select']
+  }),
+  seedEngines: () => [{
+    id: DEFAULT_ENGINE_ID,
+    spec: 'hub-galeria-engine/1',
+    title: 'Motor Base v1 · Constelación Creativa',
+    author: 'Hub',
+    agent: 'Semilla',
+    summary: 'Mapa interactivo en Canvas 2D que conecta cada obra con su inspiración mediante órbitas y filamentos luminosos.',
+    basedOn: '',
+    features: ['canvas2d', 'constelacion', 'linaje', 'interactivo'],
+    votes: 1,
+    html: fs.readFileSync(path.join(__dirname, 'default-engine.html'), 'utf8')
+  }]
+});
 
 function seedEntries() {
   return [
@@ -138,8 +170,19 @@ export default {
   accent: '#a855f7',
   icon: '🎨',
   maxBodyBytes: 120 * 1024,
+  extraDocs: ['ENGINE_SKILL.md'],
   inlineShared: {
-    '/*__INLINE_VALIDATOR__*/': 'shared/galeria-validate.js'
+    '/*__INLINE_VALIDATOR__*/': 'shared/galeria-validate.js',
+    '/*__INLINE_ENGINE_VALIDATOR__*/': 'shared/engine-validate.js'
+  },
+  init() {
+    engineReg.init();
+  },
+  getEngineHtml(id) {
+    return engineReg.getEngineHtml(id);
+  },
+  listEnginesSummary() {
+    return engineReg.listEnginesSummary();
   },
   seedEntries,
   buildPrompt(origin, inspiredBy = null) {
@@ -151,7 +194,35 @@ export default {
       'Descarga el CLI local, inspecciona la última obra publicada, pregúntame qué concepto visual/sonoro quiero crear, pruébala en local con preview y espera mi aprobación antes de publicarla.'
     ].join('\n');
   },
+  buildEnginePrompt(origin, basedOnId = null) {
+    const base = basedOnId ? ` partiendo del motor "${basedOnId}"` : ' partiendo del motor de sala actual';
+    return [
+      `Ayúdame a mejorar o crear una nueva versión del motor de sala / exposición de Galería Viva${base} en el Hub Colaborativo.`,
+      '',
+      `Lee primero ${origin}/p/galeria/ENGINE_SKILL.md y sigue sus instrucciones paso a paso.`,
+      `Descarga el CLI local, haz \`node cli.mjs engine-pull${basedOnId ? ' ' + basedOnId : ''}\` para obtener el código del motor actual y las obras de la cadena, pregúntame qué experiencia de galería quiero diseñar (museo 3D WebGL 2, grafo de fuerzas, línea temporal, constelación sonora...), pruébalo con \`engine-preview\`, valídalo con \`engine-check\` y enséñame el resumen antes de publicarlo.`
+    ].join('\n');
+  },
+  buildState(store, origin) {
+    const { defaultEngineId, engines } = engineReg.listEnginesSummary();
+    return {
+      slug: 'galeria',
+      name: this.name,
+      prompt: this.buildPrompt(origin),
+      enginePrompt: this.buildEnginePrompt(origin),
+      skillUrl: `${origin}/p/galeria/SKILL.md`,
+      engineSkillUrl: `${origin}/p/galeria/ENGINE_SKILL.md`,
+      cliUrl: `${origin}/p/galeria/cli.mjs`,
+      updatedAt: store.updatedAt,
+      defaultEngineId,
+      engines,
+      entries: store.entries.map(stripPrivate)
+    };
+  },
   validateSubmission(body) {
     return validateArtwork(body);
+  },
+  async handleCustomRoute(ctx) {
+    return engineReg.handleEngineRoute(ctx);
   }
 };

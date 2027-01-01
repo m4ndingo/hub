@@ -199,6 +199,9 @@ export default {
   getEngineHtml(id) {
     return engineReg.getEngineHtml(id);
   },
+  listEnginesSummary() {
+    return engineReg.listEnginesSummary();
+  },
   seedEntries,
   buildPrompt(origin) {
     return [

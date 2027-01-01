@@ -213,3 +213,224 @@ export function agentBadge(agent) {
   else if (low.includes('cursor')) color = '#a78bfa';
   return `<span class="badge" style="border-color:${color}55;color:${color}">${esc(raw)}</span>`;
 }
+
+export function createEngineController({
+  slug,
+  projectName,
+  accent = '#38bdf8',
+  frameEl,
+  selectEl,
+  countEl,
+  inspectorEl,
+  statsEl,
+  collabBtnEl,
+  buildPrompt,
+  onReady,
+  onMessage,
+  onReload
+}) {
+  let engines = [];
+  let defaultEngineId = '';
+  let activeEngineId = '';
+  let ready = false;
+
+  function post(msg) {
+    if (frameEl?.contentWindow) frameEl.contentWindow.postMessage(msg, '*');
+  }
+
+  function renderSelect() {
+    if (!selectEl) return;
+    selectEl.innerHTML = engines.map((e) => {
+      const star = e.isDefault ? '★ ' : '';
+      return `<option value="${esc(e.id)}">${star}${esc(e.title)} (▲ ${e.votes || 0})</option>`;
+    }).join('');
+    if (activeEngineId) selectEl.value = activeEngineId;
+  }
+
+  function openCollab(basedOnId = null) {
+    const refId = basedOnId || activeEngineId || defaultEngineId;
+    openCollaborateModal({
+      title: `Mejorar el motor de ${projectName}`,
+      subtitle: 'Copia este prompt en cualquier agente de código para descargar el motor actual, mejorarlo y publicarlo en vivo en sandbox.',
+      prompt: buildPrompt(refId),
+      skillUrl: `${location.origin}/p/${slug}/ENGINE_SKILL.md`,
+      cliUrl: `${location.origin}/p/${slug}/cli.mjs`,
+      uploadHint: 'Arrastra aquí tu engine.json (con "html") o directamente tu engine.html',
+      onUploadJson: async (text, fileName = '') => {
+        let body;
+        if (fileName.toLowerCase().endsWith('.html') || text.trim().startsWith('<')) {
+          const title = prompt(`Título para tu motor de ${projectName}:`, fileName.replace(/\.html$/i, '') || `Motor ${projectName}`);
+          if (!title) throw new Error('Publicación cancelada');
+          const author = prompt('Tu alias de autor:', 'Anónimo') || 'Anónimo';
+          body = {
+            title,
+            author,
+            agent: 'Subida directa',
+            summary: `Motor de ${projectName} subido directamente desde el navegador.`,
+            basedOn: activeEngineId,
+            features: [slug],
+            html: text
+          };
+        } else {
+          body = JSON.parse(text);
+        }
+        const res = await fetch(`/api/p/${encodeURIComponent(slug)}/engines`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body)
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error((data.errors && data.errors.join(' · ')) || data.error || 'Error al subir motor');
+        showToast(`Motor "${data.entry?.title || data.id}" publicado y activado`);
+        if (onReload) await onReload(data.id);
+        return data;
+      }
+    });
+  }
+
+  function renderInspector() {
+    if (!inspectorEl) return;
+    const eng = engines.find((e) => e.id === activeEngineId);
+    if (!eng) {
+      inspectorEl.innerHTML = '';
+      return;
+    }
+    const kb = ((eng.bytes || 0) / 1024).toFixed(1);
+    const canDelete = isAdminUnlocked() && engines.length > 1;
+    inspectorEl.innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px">
+        <div>
+          <span class="badge ${eng.isDefault ? 'accent' : ''}" style="--card-accent:${esc(accent)}">
+            ${eng.isDefault ? '★ Motor por defecto' : 'Motor comunitario'}
+          </span>
+          <h3 style="margin:6px 0 2px;font-size:1rem">${esc(eng.title)}</h3>
+        </div>
+        ${agentBadge(eng.agent)}
+      </div>
+      <p class="muted" style="font-size:0.83rem;margin:4px 0 8px">${esc(eng.summary || 'Motor en sandbox.')}</p>
+      <div class="card-meta" style="margin-bottom:8px">
+        <span>Por ${esc(eng.author)}</span>
+        <span>·</span>
+        <span>${kb} KB</span>
+        <span>·</span>
+        <span>${timeAgo(eng.updatedAt)}</span>
+      </div>
+      ${(eng.features || []).length ? `
+        <div style="display:flex;gap:5px;flex-wrap:wrap;margin-bottom:10px">
+          ${eng.features.map((f) => `<span class="badge mono" style="font-size:0.7rem">${esc(f)}</span>`).join('')}
+        </div>
+      ` : ''}
+      <div style="display:flex;gap:6px;flex-wrap:wrap">
+        <button class="btn sm" data-eng-vote>▲ ${eng.votes || 0}</button>
+        <button class="btn sm" data-eng-fork>Derivar este motor</button>
+        ${isAdminUnlocked() && !eng.isDefault ? `<button class="btn sm primary" style="--btn-accent:${esc(accent)}" data-eng-default>Fijar por defecto</button>` : ''}
+        ${canDelete ? `<button class="btn sm danger" data-eng-del>Eliminar</button>` : ''}
+      </div>
+    `;
+
+    inspectorEl.querySelector('[data-eng-vote]').onclick = async () => {
+      const res = await fetch(`/api/p/${encodeURIComponent(slug)}/engines/${encodeURIComponent(eng.id)}/vote`, { method: 'POST' });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) return showToast(data.error || 'No se pudo votar');
+      eng.votes = data.votes;
+      renderSelect();
+      renderInspector();
+      showToast('Voto añadido al motor');
+    };
+
+    inspectorEl.querySelector('[data-eng-fork]').onclick = () => openCollab(eng.id);
+
+    const defBtn = inspectorEl.querySelector('[data-eng-default]');
+    if (defBtn) {
+      defBtn.onclick = async () => {
+        const res = await fetch(`/api/p/${encodeURIComponent(slug)}/engines/${encodeURIComponent(eng.id)}/default`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${getAdminKey()}` }
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) return showToast(data.error || 'No se pudo fijar por defecto');
+        showToast(`"${eng.title}" fijado como motor por defecto`);
+        if (onReload) await onReload(eng.id);
+      };
+    }
+
+    const delBtn = inspectorEl.querySelector('[data-eng-del]');
+    if (delBtn) {
+      delBtn.onclick = async () => {
+        if (!confirm(`¿Eliminar el motor "${eng.title}"? Esta acción no se puede deshacer.`)) return;
+        const res = await fetch(`/api/p/${encodeURIComponent(slug)}/engines/${encodeURIComponent(eng.id)}`, {
+          method: 'DELETE',
+          headers: { Authorization: `Bearer ${getAdminKey()}` }
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) return showToast(data.error || 'No se pudo eliminar el motor');
+        showToast(`Motor eliminado: ${eng.title}`);
+        if (onReload) await onReload(data.defaultEngineId);
+      };
+    }
+  }
+
+  function mount(engineId, updateUrl = true) {
+    if (!engineId) return;
+    const exists = engines.some((e) => e.id === engineId);
+    const nextId = exists ? engineId : (defaultEngineId || engines[0]?.id || '');
+    if (!nextId) return;
+
+    const changed = nextId !== activeEngineId;
+    activeEngineId = nextId;
+    if (selectEl) selectEl.value = nextId;
+
+    if (updateUrl) {
+      const url = new URL(location.href);
+      if (nextId === defaultEngineId) url.searchParams.delete('engine');
+      else url.searchParams.set('engine', nextId);
+      history.replaceState(null, '', url);
+    }
+
+    if (frameEl && (changed || !frameEl.getAttribute('src'))) {
+      ready = false;
+      if (statsEl) statsEl.hidden = true;
+      frameEl.src = `/p/${encodeURIComponent(slug)}/engine-frame/${encodeURIComponent(nextId)}`;
+    }
+    renderInspector();
+  }
+
+  function syncList(nextEngines, nextDefaultId, preferredId = null) {
+    engines = nextEngines || [];
+    defaultEngineId = nextDefaultId || engines[0]?.id || '';
+    if (countEl) countEl.textContent = `${engines.length} ${engines.length === 1 ? 'motor' : 'motores'}`;
+    renderSelect();
+    const urlEngine = new URLSearchParams(location.search).get('engine');
+    const desired = preferredId || activeEngineId || urlEngine || defaultEngineId;
+    mount(desired, Boolean(preferredId));
+  }
+
+  window.addEventListener('message', (e) => {
+    if (!frameEl || e.source !== frameEl.contentWindow || !e.data || typeof e.data !== 'object') return;
+    const msg = e.data;
+    if (msg.type === `${slug}:ready`) {
+      ready = true;
+      if (onReady) onReady();
+      return;
+    }
+    if (msg.type === `${slug}:stats` && statsEl && Number.isFinite(msg.fps)) {
+      const dc = Number.isFinite(msg.drawCalls) ? ` · ${msg.drawCalls} draws` : '';
+      statsEl.textContent = `${Math.round(msg.fps)} FPS${dc}`;
+      statsEl.hidden = false;
+      return;
+    }
+    if (onMessage) onMessage(msg);
+  });
+
+  if (selectEl) selectEl.onchange = () => mount(selectEl.value, true);
+  if (collabBtnEl) collabBtnEl.onclick = () => openCollab(activeEngineId);
+
+  return {
+    syncList,
+    mount,
+    post,
+    openCollab,
+    isReady: () => ready,
+    getActiveId: () => activeEngineId
+  };
+}

@@ -149,6 +149,9 @@ export default {
   getEngineHtml(id) {
     return engineReg.getEngineHtml(id);
   },
+  listEnginesSummary() {
+    return engineReg.listEnginesSummary();
+  },
   seedEntries,
   buildPrompt(origin, coords = null) {
     const target = coords ? ` en la parcela (${coords.x}, ${coords.y})` : ' en una parcela vacía del mapa';
