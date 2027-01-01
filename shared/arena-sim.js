@@ -455,7 +455,8 @@ export function simulateFight(botA, botB, { seed = 1, recordFrames = false, maxS
       }
     }
 
-    if (recordFrames && tick % 2 === 0) {
+    // A KO between samples must also be visible in the replay.
+    if (recordFrames && (tick % 2 === 0 || A.hp <= 0 || B.hp <= 0 || tick === totalTicks)) {
       frames.push([
         Number(t.toFixed(2)),
         Number(A.x.toFixed(2)), Number(A.y.toFixed(2)), Number(A.angle.toFixed(2)), Number(A.hp.toFixed(1)), Number(A.heat.toFixed(0)), Number(A.spin.toFixed(2)), A.strikeFlash > 0 ? 1 : 0,

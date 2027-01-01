@@ -93,29 +93,41 @@ function updateHud() {
   `;
 }
 
+// Keep the report, playback controls and engine on the same frame, including seeks.
+function showPlayback(force = false, newFight = false) {
+  if (!currentFight?.frames?.length) return;
+  const end = frameIdx === currentFight.frames.length - 1;
+  if (end) playing = false;
+  const timeline = document.getElementById('timeline');
+  timeline.value = String(frameIdx);
+  const skip = document.getElementById('btn-result');
+  if (force || skip.disabled !== end) {
+    skip.disabled = end;
+    document.getElementById('btn-play').textContent = t(end ? 'arena_replay' : playing ? 'arena_pause' : 'arena_resume');
+    document.getElementById('hud-result').textContent = end ? t('arena_winner', {
+      name: currentFight.winnerName, reason: currentFight.reason, seed: currentFight.seed
+    }) : t(playing ? 'arena_in_progress' : 'arena_paused');
+    document.getElementById('fight-report').textContent = end ? currentFight.reportMd : t('arena_pending');
+  }
+  updateHud();
+  if (newFight) sendFightToEngine();
+  else syncFrameToEngine(force);
+}
+
 function loop(ts) {
   requestAnimationFrame(loop);
   if (lastTs && playing && currentFight?.frames?.length) {
     const dt = Math.min(0.1, (ts - lastTs) / 1000);
     acc += dt * speed;
-    const stepSec = ARENA_RULES.dt * 2;
-    let moved = false;
-    while (acc >= stepSec) {
-      acc -= stepSec;
-      if (frameIdx < currentFight.frames.length - 1) {
-        frameIdx++;
-        moved = true;
-      } else {
-        playing = false;
-      }
+    const { frames } = currentFight;
+    const previous = frameIdx;
+    while (frameIdx + 1 < frames.length) {
+      const step = frames[frameIdx + 1][0] - frames[frameIdx][0];
+      if (acc < step) break;
+      acc -= step;
+      frameIdx++;
     }
-    if (moved || !playing) {
-      const tl = document.getElementById('timeline');
-      tl.value = String(frameIdx);
-      document.getElementById('btn-play').textContent = playing ? t('arena_pause') : t('arena_replay');
-      updateHud();
-      syncFrameToEngine();
-    }
+    if (frameIdx !== previous) showPlayback();
   }
   lastTs = ts;
 }
@@ -129,16 +141,7 @@ function startFight(botA, botB, useSeed = seed) {
   acc = 0;
   const tl = document.getElementById('timeline');
   tl.max = String(Math.max(0, currentFight.frames.length - 1));
-  tl.value = '0';
-  document.getElementById('btn-play').textContent = t('arena_pause');
-  document.getElementById('hud-result').textContent = t('arena_winner', {
-    name: currentFight.winnerName,
-    reason: currentFight.reason,
-    seed: useSeed
-  });
-  document.getElementById('fight-report').textContent = currentFight.reportMd;
-  updateHud();
-  sendFightToEngine();
+  showPlayback(true, true);
 }
 
 async function uploadBotJson(text) {
@@ -217,18 +220,23 @@ document.getElementById('btn-new-seed').onclick = () => {
   if (currentA && currentB) startFight(currentA, currentB, seed);
 };
 document.getElementById('btn-play').onclick = () => {
-  if (!playing && currentFight && frameIdx >= currentFight.frames.length - 1) frameIdx = 0;
+  if (!currentFight) return;
+  if (frameIdx >= currentFight.frames.length - 1) {
+    frameIdx = 0;
+    acc = 0;
+  }
   playing = !playing;
-  document.getElementById('btn-play').textContent = playing ? t('arena_pause') : t('arena_replay');
-  syncFrameToEngine(true);
+  showPlayback(true);
 };
-document.getElementById('timeline').oninput = (e) => {
-  frameIdx = Number(e.target.value);
+function seekFrame(index) {
+  if (!currentFight) return;
+  frameIdx = index;
+  acc = 0;
   playing = false;
-  document.getElementById('btn-play').textContent = t('arena_replay');
-  updateHud();
-  syncFrameToEngine(true);
-};
+  showPlayback(true);
+}
+document.getElementById('timeline').oninput = e => seekFrame(Number(e.target.value));
+document.getElementById('btn-result').onclick = () => seekFrame(currentFight.frames.length - 1);
 document.getElementById('speed-tabs').querySelectorAll('button').forEach((b) => {
   b.onclick = () => {
     document.querySelectorAll('#speed-tabs button').forEach((x) => x.classList.remove('active'));

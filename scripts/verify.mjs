@@ -132,6 +132,14 @@ try {
   console.log('3. CLI de Archipiélago 3D verificado (parcelas v2 + motores 3D sandbox + default Admin)');
 
   // Test ARENA via downloaded cli.mjs
+  const { simulateFight } = await import('../shared/arena-sim.js');
+  const [ram, spinner] = (await import('../projects/arena/meta.js')).default.seedEntries();
+  const replay = simulateFight(ram, spinner, { seed: 1, recordFrames: true });
+  const last = replay.frames.at(-1);
+  assert.equal(last[0], replay.durationSec, 'Replay must include the final tick');
+  assert.equal(last[4], replay.A.hp);
+  assert.equal(last[11], replay.B.hp);
+  assert.ok(replay.frames.at(-2)[0] < last[0]);
   const arenaDir = path.join(tmpCli, 'arena');
   fs.mkdirSync(arenaDir, { recursive: true });
   const arenaCli = path.join(arenaDir, 'cli.mjs');
