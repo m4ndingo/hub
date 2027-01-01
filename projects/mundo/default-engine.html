@@ -1,0 +1,834 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Motor Base v1 · Archipiélago 3D</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #070a10; }
+  canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+  .fallback {
+    position: fixed; inset: 0; display: grid; place-items: center;
+    color: #cbd5e1; font: 14px system-ui, sans-serif; padding: 20px; text-align: center;
+  }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+(() => {
+  const PARCEL_SIZE = 20;
+  const canvas = document.getElementById('c');
+  const gl = canvas.getContext('webgl2', { antialias: true, alpha: false, powerPreference: 'high-performance' });
+  if (!gl) {
+    document.body.innerHTML = '<div class="fallback">WebGL 2 no disponible en este navegador.</div>';
+    return;
+  }
+
+  let parcels = [];
+  let parcelMap = new Map();
+  let selectedCoord = { x: 0, y: 0 };
+  let hoveredCoord = null;
+  let timeMode = 'day';
+  let terrainCache = new Map();
+
+  const LIGHTING = {
+    day: {
+      skyTop: [0.18, 0.45, 0.82], skyHor: [0.64, 0.82, 0.96],
+      fog: [0.60, 0.78, 0.94], sunDir: [0.55, 0.82, 0.42],
+      sunCol: [1.0, 0.96, 0.88], amb: [0.34, 0.44, 0.58], sea: [0.06, 0.32, 0.56],
+      starAmt: 0.0
+    },
+    sunset: {
+      skyTop: [0.16, 0.14, 0.36], skyHor: [0.95, 0.48, 0.30],
+      fog: [0.74, 0.42, 0.35], sunDir: [-0.82, 0.28, 0.44],
+      sunCol: [1.0, 0.64, 0.36], amb: [0.32, 0.23, 0.34], sea: [0.12, 0.20, 0.36],
+      starAmt: 0.22
+    },
+    night: {
+      skyTop: [0.02, 0.04, 0.10], skyHor: [0.07, 0.12, 0.22],
+      fog: [0.05, 0.09, 0.17], sunDir: [0.32, 0.72, -0.52],
+      sunCol: [0.42, 0.58, 0.88], amb: [0.14, 0.19, 0.30], sea: [0.02, 0.08, 0.16],
+      starAmt: 1.0
+    }
+  };
+
+  const MAT_TYPE_ID = {
+    matte: 0, stone: 1, wood: 2, metal: 3, glass: 4, water: 5, foliage: 6, neon: 7
+  };
+
+  // --- Math helpers ---
+  function norm3(v) {
+    const l = Math.hypot(v[0], v[1], v[2]) || 1;
+    return [v[0] / l, v[1] / l, v[2] / l];
+  }
+  function cross3(a, b) {
+    return [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
+  }
+  function dot3(a, b) { return a[0]*b[0] + a[1]*b[1] + a[2]*b[2]; }
+  function mat4Mul(a, b) {
+    const o = new Float32Array(16);
+    for (let c = 0; c < 4; c++) {
+      for (let r = 0; r < 4; r++) {
+        o[c*4+r] = a[r]*b[c*4] + a[4+r]*b[c*4+1] + a[8+r]*b[c*4+2] + a[12+r]*b[c*4+3];
+      }
+    }
+    return o;
+  }
+  function mat4Perspective(fovRad, aspect, near, far) {
+    const f = 1 / Math.tan(fovRad / 2), nf = 1 / (near - far);
+    return new Float32Array([
+      f/aspect, 0, 0, 0,
+      0, f, 0, 0,
+      0, 0, (far+near)*nf, -1,
+      0, 0, 2*far*near*nf, 0
+    ]);
+  }
+  function mat4LookAt(eye, target, up) {
+    const z = norm3([eye[0]-target[0], eye[1]-target[1], eye[2]-target[2]]);
+    const x = norm3(cross3(up, z));
+    const y = cross3(z, x);
+    return new Float32Array([
+      x[0], y[0], z[0], 0,
+      x[1], y[1], z[1], 0,
+      x[2], y[2], z[2], 0,
+      -dot3(x, eye), -dot3(y, eye), -dot3(z, eye), 1
+    ]);
+  }
+  function mat4TRS(pos, rot, scale) {
+    const [rx, ry, rz] = rot;
+    const cx = Math.cos(rx), sx = Math.sin(rx);
+    const cy = Math.cos(ry), sy = Math.sin(ry);
+    const cz = Math.cos(rz), sz = Math.sin(rz);
+    const m00 = cy*cz + sy*sx*sz, m01 = cx*sz, m02 = -sy*cz + cy*sx*sz;
+    const m10 = -cy*sz + sy*sx*cz, m11 = cx*cz, m12 = sy*sz + cy*sx*cz;
+    const m20 = sy*cx, m21 = -sx, m22 = cy*cx;
+    return new Float32Array([
+      m00*scale[0], m01*scale[0], m02*scale[0], 0,
+      m10*scale[1], m11*scale[1], m12*scale[1], 0,
+      m20*scale[2], m21*scale[2], m22*scale[2], 0,
+      pos[0], pos[1], pos[2], 1
+    ]);
+  }
+  function hexToRgb(hex) {
+    const h = (hex || '#94a3b8').replace('#', '');
+    const n = parseInt(h.length === 6 ? h : '94a3b8', 16);
+    return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
+  }
+
+  // --- Geometry builders (interleaved pos3 + normal3) ---
+  function pushTri(out, a, b, c) {
+    const n = norm3(cross3([b[0]-a[0], b[1]-a[1], b[2]-a[2]], [c[0]-a[0], c[1]-a[1], c[2]-a[2]]));
+    out.push(...a, ...n, ...b, ...n, ...c, ...n);
+  }
+  function makeBox() {
+    const faces = [
+      [[0,0,1], [[-.5,-.5,.5],[.5,-.5,.5],[.5,.5,.5],[-.5,.5,.5]]],
+      [[0,0,-1], [[.5,-.5,-.5],[-.5,-.5,-.5],[-.5,.5,-.5],[.5,.5,-.5]]],
+      [[1,0,0], [[.5,-.5,.5],[.5,-.5,-.5],[.5,.5,-.5],[.5,.5,.5]]],
+      [[-1,0,0], [[-.5,-.5,-.5],[-.5,-.5,.5],[-.5,.5,.5],[-.5,.5,-.5]]],
+      [[0,1,0], [[-.5,.5,.5],[.5,.5,.5],[.5,.5,-.5],[-.5,.5,-.5]]],
+      [[0,-1,0], [[-.5,-.5,-.5],[.5,-.5,-.5],[.5,-.5,.5],[-.5,-.5,.5]]]
+    ];
+    const out = [];
+    for (const [n, v] of faces) for (const i of [0,1,2, 0,2,3]) out.push(...v[i], ...n);
+    return new Float32Array(out);
+  }
+  function makePlane() {
+    const out = [];
+    const v = [[-.5,0,.5],[.5,0,.5],[.5,0,-.5],[-.5,0,-.5]];
+    for (const i of [0,1,2, 0,2,3]) out.push(...v[i], 0, 1, 0);
+    for (const i of [0,2,1, 0,3,2]) out.push(...v[i], 0, -1, 0);
+    return new Float32Array(out);
+  }
+  function makeCylinder(segs = 20) {
+    const out = [];
+    for (let i = 0; i < segs; i++) {
+      const a0 = (i / segs) * Math.PI * 2, a1 = ((i + 1) / segs) * Math.PI * 2;
+      const c0 = Math.cos(a0) * 0.5, s0 = Math.sin(a0) * 0.5;
+      const c1 = Math.cos(a1) * 0.5, s1 = Math.sin(a1) * 0.5;
+      const n0 = [Math.cos(a0), 0, Math.sin(a0)], n1 = [Math.cos(a1), 0, Math.sin(a1)];
+      out.push(c0,-.5,s0,...n0, c1,-.5,s1,...n1, c1,.5,s1,...n1);
+      out.push(c0,-.5,s0,...n0, c1,.5,s1,...n1, c0,.5,s0,...n0);
+      out.push(0,.5,0,0,1,0, c0,.5,s0,0,1,0, c1,.5,s1,0,1,0);
+      out.push(0,-.5,0,0,-1,0, c1,-.5,s1,0,-1,0, c0,-.5,s0,0,-1,0);
+    }
+    return new Float32Array(out);
+  }
+  function makeCone(segs = 18) {
+    const out = [];
+    for (let i = 0; i < segs; i++) {
+      const a0 = (i / segs) * Math.PI * 2, a1 = ((i + 1) / segs) * Math.PI * 2, am = (a0 + a1) / 2;
+      const c0 = Math.cos(a0) * 0.5, s0 = Math.sin(a0) * 0.5;
+      const c1 = Math.cos(a1) * 0.5, s1 = Math.sin(a1) * 0.5;
+      const n = norm3([Math.cos(am), 0.5, Math.sin(am)]);
+      out.push(c0,-.5,s0,...n, c1,-.5,s1,...n, 0,.5,0,...n);
+      out.push(0,-.5,0,0,-1,0, c1,-.5,s1,0,-1,0, c0,-.5,s0,0,-1,0);
+    }
+    return new Float32Array(out);
+  }
+  function makeSphere(lat = 12, lon = 18) {
+    const out = [];
+    const pt = (i, j) => {
+      const th = (i / lat) * Math.PI, ph = (j / lon) * Math.PI * 2;
+      const x = Math.sin(th) * Math.cos(ph), y = Math.cos(th), z = Math.sin(th) * Math.sin(ph);
+      return [x * 0.5, y * 0.5, z * 0.5, x, y, z];
+    };
+    for (let i = 0; i < lat; i++) {
+      for (let j = 0; j < lon; j++) {
+        const a = pt(i, j), b = pt(i + 1, j), c = pt(i + 1, j + 1), d = pt(i, j + 1);
+        out.push(...a, ...b, ...c, ...a, ...c, ...d);
+      }
+    }
+    return new Float32Array(out);
+  }
+  function makeTorus(maj = 0.36, min = 0.14, segU = 22, segV = 12) {
+    const out = [];
+    const pt = (u, v) => {
+      const cu = Math.cos(u), su = Math.sin(u), cv = Math.cos(v), sv = Math.sin(v);
+      const r = maj + min * cv;
+      return [r * cu, min * sv, r * su, cv * cu, sv, cv * su];
+    };
+    for (let i = 0; i < segU; i++) {
+      for (let j = 0; j < segV; j++) {
+        const u0 = (i / segU) * Math.PI * 2, u1 = ((i + 1) / segU) * Math.PI * 2;
+        const v0 = (j / segV) * Math.PI * 2, v1 = ((j + 1) / segV) * Math.PI * 2;
+        const a = pt(u0, v0), b = pt(u1, v0), c = pt(u1, v1), d = pt(u0, v1);
+        out.push(...a, ...b, ...c, ...a, ...c, ...d);
+      }
+    }
+    return new Float32Array(out);
+  }
+  function makeCapsule(lat = 6, lon = 16) {
+    const out = [];
+    const r = 0.25, halfH = 0.25;
+    const ring = (i, j) => {
+      const ph = (j / lon) * Math.PI * 2;
+      const cp = Math.cos(ph), sp = Math.sin(ph);
+      if (i <= lat) {
+        const th = (i / lat) * (Math.PI / 2);
+        const st = Math.sin(th), ct = Math.cos(th);
+        return [r * st * cp, halfH + r * ct, r * st * sp, st * cp, ct, st * sp];
+      }
+      const th = ((i - lat - 1) / lat) * (Math.PI / 2) + Math.PI / 2;
+      const st = Math.sin(th), ct = Math.cos(th);
+      return [r * st * cp, -halfH + r * ct, r * st * sp, st * cp, ct, st * sp];
+    };
+    const rows = lat * 2 + 1;
+    for (let i = 0; i < rows; i++) {
+      for (let j = 0; j < lon; j++) {
+        const a = ring(i, j), b = ring(i + 1, j), c = ring(i + 1, j + 1), d = ring(i, j + 1);
+        out.push(...a, ...b, ...c, ...a, ...c, ...d);
+      }
+    }
+    return new Float32Array(out);
+  }
+  function makeRamp() {
+    const out = [];
+    const p = [
+      [-.5,-.5,.5], [.5,-.5,.5], [.5,-.5,-.5], [-.5,-.5,-.5],
+      [-.5,.5,-.5], [.5,.5,-.5]
+    ];
+    pushTri(out, p[0], p[1], p[5]); pushTri(out, p[0], p[5], p[4]); // slope
+    pushTri(out, p[2], p[3], p[4]); pushTri(out, p[2], p[4], p[5]); // back
+    pushTri(out, p[0], p[3], p[2]); pushTri(out, p[0], p[2], p[1]); // bottom
+    pushTri(out, p[3], p[0], p[4]); // left
+    pushTri(out, p[1], p[2], p[5]); // right
+    return new Float32Array(out);
+  }
+  function makeArch(segs = 14) {
+    const out = [];
+    const rOut = 0.5, rIn = 0.30, hz = 0.5;
+    for (let i = 0; i < segs; i++) {
+      const a0 = (i / segs) * Math.PI, a1 = ((i + 1) / segs) * Math.PI;
+      const c0 = Math.cos(a0), s0 = Math.sin(a0), c1 = Math.cos(a1), s1 = Math.sin(a1);
+      const yOff = -0.5;
+      const o0f = [c0*rOut, yOff + s0*1.0, hz], o1f = [c1*rOut, yOff + s1*1.0, hz];
+      const i0f = [c0*rIn, yOff + s0*0.65, hz], i1f = [c1*rIn, yOff + s1*0.65, hz];
+      const o0b = [c0*rOut, yOff + s0*1.0, -hz], o1b = [c1*rOut, yOff + s1*1.0, -hz];
+      const i0b = [c0*rIn, yOff + s0*0.65, -hz], i1b = [c1*rIn, yOff + s1*0.65, -hz];
+      pushTri(out, i0f, o0f, o1f); pushTri(out, i0f, o1f, i1f);
+      pushTri(out, o0b, i0b, o1b); pushTri(out, o1b, i0b, i1b);
+      pushTri(out, o0f, o0b, o1b); pushTri(out, o0f, o1b, o1f);
+      pushTri(out, i0b, i0f, i1f); pushTri(out, i0b, i1f, i1b);
+    }
+    return new Float32Array(out);
+  }
+  function makeIcosahedron() {
+    const phi = (1 + Math.sqrt(5)) / 2;
+    const raw = [
+      [-1,phi,0],[1,phi,0],[-1,-phi,0],[1,-phi,0],
+      [0,-1,phi],[0,1,phi],[0,-1,-phi],[0,1,-phi],
+      [phi,0,-1],[phi,0,1],[-phi,0,-1],[-phi,0,1]
+    ].map((v) => { const n = norm3(v); return [n[0]*0.5, n[1]*0.5, n[2]*0.5]; });
+    const faces = [
+      [0,11,5],[0,5,1],[0,1,7],[0,7,10],[0,10,11],
+      [1,5,9],[5,11,4],[11,10,2],[10,7,6],[7,1,8],
+      [3,9,4],[3,4,2],[3,2,6],[3,6,8],[3,8,9],
+      [4,9,5],[2,4,11],[6,2,10],[8,6,7],[9,8,1]
+    ];
+    const out = [];
+    for (const [a,b,c] of faces) pushTri(out, raw[a], raw[b], raw[c]);
+    return new Float32Array(out);
+  }
+
+  function buildTerrainMesh(terrain, baseH) {
+    const g = terrain.grid;
+    const h = terrain.heights;
+    const size = PARCEL_SIZE - 0.12;
+    const step = size / (g - 1);
+    const half = size / 2;
+    const pt = (ix, iz) => [-half + ix * step, baseH - 0.35 + h[iz * g + ix], -half + iz * step];
+    const out = [];
+    for (let iz = 0; iz < g - 1; iz++) {
+      for (let ix = 0; ix < g - 1; ix++) {
+        const a = pt(ix, iz), b = pt(ix, iz + 1), c = pt(ix + 1, iz + 1), d = pt(ix + 1, iz);
+        pushTri(out, a, b, c);
+        pushTri(out, a, c, d);
+      }
+    }
+    // Skirts down to sea floor so terrain has solid sides
+    const floorY = -0.45;
+    for (let i = 0; i < g - 1; i++) {
+      const edges = [
+        [pt(i, 0), pt(i + 1, 0)],
+        [pt(i + 1, g - 1), pt(i, g - 1)],
+        [pt(0, i + 1), pt(0, i)],
+        [pt(g - 1, i), pt(g - 1, i + 1)]
+      ];
+      for (const [p0, p1] of edges) {
+        const b0 = [p0[0], floorY, p0[2]], b1 = [p1[0], floorY, p1[2]];
+        pushTri(out, p0, b0, b1);
+        pushTri(out, p0, b1, p1);
+      }
+    }
+    return new Float32Array(out);
+  }
+
+  function compileShader(type, src) {
+    const s = gl.createShader(type);
+    gl.shaderSource(s, src);
+    gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+    return s;
+  }
+  function createProgram(vs, fs) {
+    const p = gl.createProgram();
+    gl.attachShader(p, compileShader(gl.VERTEX_SHADER, vs));
+    gl.attachShader(p, compileShader(gl.FRAGMENT_SHADER, fs));
+    gl.linkProgram(p);
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+    return p;
+  }
+  function uploadMesh(arr) {
+    const vao = gl.createVertexArray();
+    gl.bindVertexArray(vao);
+    const vbo = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+    gl.bufferData(gl.ARRAY_BUFFER, arr, gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 24, 0);
+    gl.enableVertexAttribArray(1);
+    gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 24, 12);
+    return { vao, vbo, count: arr.length / 6 };
+  }
+
+  // --- Sky full-screen shader ---
+  const skyProg = createProgram(`#version 300 es
+    out vec2 vUv;
+    void main() {
+      vec2 p = vec2((gl_VertexID == 1) ? 3.0 : -1.0, (gl_VertexID == 2) ? 3.0 : -1.0);
+      vUv = p;
+      gl_Position = vec4(p, 0.9999, 1.0);
+    }`, `#version 300 es
+    precision highp float;
+    in vec2 vUv;
+    uniform vec3 uSkyTop, uSkyHor, uSunDir, uSunCol;
+    uniform float uStarAmt, uAspect, uTanHalf;
+    uniform vec3 uCamFwd, uCamRight, uCamUp;
+    out vec4 outCol;
+    float hash(vec3 p) {
+      p = fract(p * 0.3183099 + 0.1);
+      p *= 17.0;
+      return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
+    }
+    void main() {
+      vec3 dir = normalize(uCamFwd + uCamRight * (vUv.x * uAspect * uTanHalf) + uCamUp * (vUv.y * uTanHalf));
+      float h = clamp(dir.y * 0.9 + 0.12, 0.0, 1.0);
+      vec3 col = mix(uSkyHor, uSkyTop, pow(h, 0.65));
+      float sunDot = max(dot(dir, normalize(uSunDir)), 0.0);
+      col += uSunCol * (pow(sunDot, 220.0) * 1.4 + pow(sunDot, 12.0) * 0.25);
+      if (uStarAmt > 0.01 && dir.y > 0.02) {
+        vec3 cell = floor(dir * 160.0);
+        float st = step(0.9965, hash(cell));
+        col += vec3(0.85, 0.92, 1.0) * st * uStarAmt * smoothstep(0.02, 0.35, dir.y);
+      }
+      outCol = vec4(col, 1.0);
+    }`);
+  const skyVao = gl.createVertexArray();
+  const skyLoc = {};
+  for (const n of ['uSkyTop','uSkyHor','uSunDir','uSunCol','uStarAmt','uAspect','uTanHalf','uCamFwd','uCamRight','uCamUp']) {
+    skyLoc[n] = gl.getUniformLocation(skyProg, n);
+  }
+
+  // --- Main PBR-lite World Shader ---
+  const prog = createProgram(`#version 300 es
+    layout(location=0) in vec3 aPos;
+    layout(location=1) in vec3 aNor;
+    uniform mat4 uVP;
+    uniform mat4 uModel;
+    out vec3 vNor;
+    out vec3 vWorld;
+    void main() {
+      vec4 w = uModel * vec4(aPos, 1.0);
+      vWorld = w.xyz;
+      vNor = normalize(transpose(inverse(mat3(uModel))) * aNor);
+      gl_Position = uVP * w;
+    }`, `#version 300 es
+    precision highp float;
+    in vec3 vNor;
+    in vec3 vWorld;
+    uniform vec3 uColor;
+    uniform float uEmissive, uRoughness, uMetalness, uOpacity, uTime;
+    uniform int uMatType;
+    uniform vec3 uSunDir, uSunCol, uAmb, uFog, uCamPos;
+    uniform int uLightCount;
+    uniform vec4 uLightPosRad[8];
+    uniform vec4 uLightColInt[8];
+    out vec4 outCol;
+
+    float hash3(vec3 p) {
+      p = fract(p * 0.1031);
+      p += dot(p, p.yzx + 33.33);
+      return fract((p.x + p.y) * p.z);
+    }
+
+    void main() {
+      vec3 N = normalize(vNor);
+      vec3 V = normalize(uCamPos - vWorld);
+      vec3 L = normalize(uSunDir);
+      vec3 baseCol = uColor;
+      float rough = uRoughness;
+
+      // Subtle procedural surface character by material type
+      if (uMatType == 1) { // stone
+        float g = hash3(floor(vWorld * 3.5));
+        baseCol *= 0.90 + 0.18 * g;
+      } else if (uMatType == 2) { // wood
+        float grain = sin(vWorld.x * 9.0 + sin(vWorld.z * 2.5) * 1.6) * 0.5 + 0.5;
+        baseCol *= 0.90 + 0.14 * grain;
+      } else if (uMatType == 5) { // water / sea
+        float wv = sin(vWorld.x * 0.55 + uTime * 1.7) * cos(vWorld.z * 0.55 - uTime * 1.3);
+        N = normalize(N + vec3(wv * 0.09, 0.0, -wv * 0.09));
+        baseCol += vec3(0.03, 0.06, 0.09) * wv;
+        rough = 0.12;
+      } else if (uMatType == 6) { // foliage
+        float lf = sin(vWorld.x * 4.0) * sin(vWorld.y * 4.0) * sin(vWorld.z * 4.0);
+        baseCol *= 0.92 + 0.12 * lf;
+      }
+
+      float ndl = max(dot(N, L), 0.0);
+      float hemi = 0.5 + 0.5 * N.y;
+      vec3 H = normalize(L + V);
+      float specPow = mix(96.0, 6.0, rough);
+      float spec = pow(max(dot(N, H), 0.0), specPow) * mix(0.28, 1.1, uMetalness + (1.0 - rough) * 0.4);
+      float fresnel = pow(1.0 - max(dot(N, V), 0.0), 3.0);
+
+      vec3 diffTint = mix(baseCol, baseCol * 0.35, uMetalness);
+      vec3 specTint = mix(vec3(1.0), baseCol, uMetalness);
+
+      vec3 lit = diffTint * (uAmb * (0.58 + 0.52 * hemi) + uSunCol * ndl * 0.90)
+               + specTint * uSunCol * spec * (0.35 + 0.65 * ndl);
+
+      // Glass / water fresnel rim
+      if (uMatType == 4 || uMatType == 5) {
+        lit += mix(uAmb, uSunCol, 0.5) * fresnel * 0.45;
+      }
+
+      // Dynamic parcel point lights
+      for (int i = 0; i < 8; i++) {
+        if (i >= uLightCount) break;
+        vec3 toL = uLightPosRad[i].xyz - vWorld;
+        float dist = length(toL);
+        float rad = max(uLightPosRad[i].w, 0.5);
+        if (dist < rad) {
+          float att = pow(1.0 - dist / rad, 2.0) * uLightColInt[i].w;
+          vec3 pl = toL / max(dist, 0.001);
+          float pndl = max(dot(N, pl), 0.0);
+          lit += diffTint * uLightColInt[i].rgb * (0.25 + 0.75 * pndl) * att;
+        }
+      }
+
+      // Emissive
+      float em = max(uEmissive, uMatType == 7 ? 0.85 : 0.0);
+      lit = mix(lit, baseCol * 1.45, em);
+
+      // Atmospheric fog
+      float d = length(vWorld - uCamPos);
+      float fogF = clamp((d - 105.0) / 185.0, 0.0, 0.88);
+      vec3 finalCol = mix(lit, uFog, fogF);
+      // Soft filmic tone curve
+      finalCol = finalCol / (finalCol + vec3(0.85)) * 1.45;
+      outCol = vec4(pow(max(finalCol, 0.0), vec3(1.0 / 1.06)), uOpacity);
+    }`);
+
+  const loc = {};
+  for (const n of [
+    'uVP','uModel','uColor','uEmissive','uRoughness','uMetalness','uOpacity','uTime','uMatType',
+    'uSunDir','uSunCol','uAmb','uFog','uCamPos','uLightCount','uLightPosRad','uLightColInt'
+  ]) {
+    loc[n] = gl.getUniformLocation(prog, n);
+  }
+
+  const meshes = {
+    box: uploadMesh(makeBox()),
+    plane: uploadMesh(makePlane()),
+    cylinder: uploadMesh(makeCylinder()),
+    cone: uploadMesh(makeCone()),
+    pyramid: uploadMesh(makeCone(4)),
+    prism: uploadMesh(makeCylinder(3)),
+    sphere: uploadMesh(makeSphere()),
+    torus: uploadMesh(makeTorus()),
+    capsule: uploadMesh(makeCapsule()),
+    ramp: uploadMesh(makeRamp()),
+    arch: uploadMesh(makeArch()),
+    icosahedron: uploadMesh(makeIcosahedron())
+  };
+
+  // --- Camera & controls ---
+  const cam = {
+    target: [0, 1, 0], goalTarget: [0, 1, 0],
+    yaw: 0.78, pitch: 0.58, dist: 56
+  };
+  const keys = new Set();
+
+  function getEye() {
+    return [
+      cam.target[0] + Math.cos(cam.pitch) * Math.sin(cam.yaw) * cam.dist,
+      cam.target[1] + Math.sin(cam.pitch) * cam.dist,
+      cam.target[2] + Math.cos(cam.pitch) * Math.cos(cam.yaw) * cam.dist
+    ];
+  }
+
+  function screenToGround(clientX, clientY) {
+    const rect = canvas.getBoundingClientRect();
+    const nx = ((clientX - rect.left) / rect.width) * 2 - 1;
+    const ny = 1 - ((clientY - rect.top) / rect.height) * 2;
+    const aspect = rect.width / Math.max(1, rect.height);
+    const eye = getEye();
+    const fwd = norm3([cam.target[0]-eye[0], cam.target[1]-eye[1], cam.target[2]-eye[2]]);
+    const right = norm3(cross3(fwd, [0, 1, 0]));
+    const up = cross3(right, fwd);
+    const tanHalf = Math.tan(Math.PI / 8);
+    const dir = norm3([
+      fwd[0] + right[0]*nx*aspect*tanHalf + up[0]*ny*tanHalf,
+      fwd[1] + right[1]*nx*aspect*tanHalf + up[1]*ny*tanHalf,
+      fwd[2] + right[2]*nx*aspect*tanHalf + up[2]*ny*tanHalf
+    ]);
+    if (Math.abs(dir[1]) < 1e-4) return null;
+    const t = (0.5 - eye[1]) / dir[1];
+    if (t < 0 || t > 520) return null;
+    const px = Math.round((eye[0] + dir[0] * t) / PARCEL_SIZE);
+    const py = Math.round((eye[2] + dir[2] * t) / PARCEL_SIZE);
+    if (Math.abs(px) > 10 || Math.abs(py) > 10) return null;
+    return { x: px, y: py };
+  }
+
+  let drag = null;
+  let lastHoverKey = '';
+  canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+  canvas.addEventListener('pointerdown', (e) => {
+    drag = { x: e.clientX, y: e.clientY, btn: e.button, moved: false };
+    canvas.setPointerCapture(e.pointerId);
+  });
+  canvas.addEventListener('pointermove', (e) => {
+    if (!drag) {
+      hoveredCoord = screenToGround(e.clientX, e.clientY);
+      const k = hoveredCoord ? `${hoveredCoord.x},${hoveredCoord.y}` : '';
+      if (k !== lastHoverKey) {
+        lastHoverKey = k;
+        window.parent.postMessage({ type: 'mundo:hover', x: hoveredCoord?.x ?? null, y: hoveredCoord?.y ?? null }, '*');
+      }
+      return;
+    }
+    const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    if (Math.hypot(dx, dy) > 4) drag.moved = true;
+    drag.x = e.clientX; drag.y = e.clientY;
+    if (drag.btn === 2 || e.shiftKey) {
+      const s = cam.dist * 0.0022;
+      const sinY = Math.sin(cam.yaw), cosY = Math.cos(cam.yaw);
+      cam.goalTarget[0] -= (cosY * dx + sinY * dy) * s;
+      cam.goalTarget[2] -= (-sinY * dx + cosY * dy) * s;
+      cam.target[0] = cam.goalTarget[0];
+      cam.target[2] = cam.goalTarget[2];
+    } else {
+      cam.yaw -= dx * 0.006;
+      cam.pitch = Math.max(0.16, Math.min(1.42, cam.pitch + dy * 0.006));
+    }
+  });
+  canvas.addEventListener('pointerup', (e) => {
+    if (drag && !drag.moved && drag.btn === 0) {
+      const hit = screenToGround(e.clientX, e.clientY);
+      if (hit) {
+        selectedCoord = hit;
+        window.parent.postMessage({ type: 'mundo:select', x: hit.x, y: hit.y }, '*');
+      }
+    }
+    drag = null;
+  });
+  canvas.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    cam.dist = Math.max(12, Math.min(180, cam.dist * (1 + Math.sign(e.deltaY) * 0.1)));
+  }, { passive: false });
+  window.addEventListener('keydown', (e) => keys.add(e.key.toLowerCase()));
+  window.addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
+
+  function syncTerrainCache() {
+    const validKeys = new Set();
+    for (const p of parcels) {
+      if (!p.terrain) continue;
+      const key = `${p.id}:${p.updatedAt || ''}:${p.terrain.grid}`;
+      validKeys.add(key);
+      if (!terrainCache.has(key)) {
+        terrainCache.set(key, uploadMesh(buildTerrainMesh(p.terrain, p.baseHeight || 0.8)));
+      }
+    }
+    for (const [k, m] of terrainCache) {
+      if (!validKeys.has(k)) {
+        gl.deleteBuffer(m.vbo);
+        gl.deleteVertexArray(m.vao);
+        terrainCache.delete(k);
+      }
+    }
+  }
+
+  // --- Host message listener ---
+  window.addEventListener('message', (e) => {
+    const msg = e.data;
+    if (!msg || typeof msg !== 'object') return;
+    if (msg.type === 'mundo:state') {
+      parcels = Array.isArray(msg.parcels) ? msg.parcels : [];
+      parcelMap = new Map(parcels.map((p) => [`${p.x},${p.y}`, p]));
+      if (msg.selectedCoord) selectedCoord = msg.selectedCoord;
+      if (msg.timeMode && LIGHTING[msg.timeMode]) timeMode = msg.timeMode;
+      syncTerrainCache();
+    } else if (msg.type === 'mundo:focus' && Number.isFinite(msg.x) && Number.isFinite(msg.y)) {
+      cam.goalTarget[0] = msg.x * PARCEL_SIZE;
+      cam.goalTarget[2] = msg.y * PARCEL_SIZE;
+    } else if (msg.type === 'mundo:reset-camera') {
+      cam.goalTarget = [0, 1, 0];
+      cam.dist = 56;
+    }
+  });
+
+  // --- Render loop ---
+  let drawCalls = 0, frames = 0, lastStatsMs = performance.now();
+
+  function drawMeshObj(mesh, modelMat, rgb, opts = {}) {
+    gl.bindVertexArray(mesh.vao);
+    gl.uniformMatrix4fv(loc.uModel, false, modelMat);
+    gl.uniform3fv(loc.uColor, rgb);
+    gl.uniform1f(loc.uEmissive, opts.emissive || 0);
+    gl.uniform1f(loc.uRoughness, opts.roughness ?? 0.72);
+    gl.uniform1f(loc.uMetalness, opts.metalness ?? 0);
+    gl.uniform1f(loc.uOpacity, opts.opacity ?? 1);
+    gl.uniform1i(loc.uMatType, opts.matType ?? 0);
+    gl.drawArrays(gl.TRIANGLES, 0, mesh.count);
+    drawCalls++;
+  }
+
+  function render(nowMs) {
+    requestAnimationFrame(render);
+    const t = nowMs * 0.001;
+    drawCalls = 0;
+
+    // Smooth camera pan & WASD
+    const panSpeed = cam.dist * 0.012;
+    const sinY = Math.sin(cam.yaw), cosY = Math.cos(cam.yaw);
+    if (keys.has('w') || keys.has('arrowup')) { cam.goalTarget[0] -= sinY * panSpeed; cam.goalTarget[2] -= cosY * panSpeed; }
+    if (keys.has('s') || keys.has('arrowdown')) { cam.goalTarget[0] += sinY * panSpeed; cam.goalTarget[2] += cosY * panSpeed; }
+    if (keys.has('a') || keys.has('arrowleft')) { cam.goalTarget[0] -= cosY * panSpeed; cam.goalTarget[2] += sinY * panSpeed; }
+    if (keys.has('d') || keys.has('arrowright')) { cam.goalTarget[0] += cosY * panSpeed; cam.goalTarget[2] -= sinY * panSpeed; }
+    for (let i = 0; i < 3; i++) cam.target[i] += (cam.goalTarget[i] - cam.target[i]) * 0.14;
+
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const w = Math.max(1, Math.floor(canvas.clientWidth * dpr));
+    const h = Math.max(1, Math.floor(canvas.clientHeight * dpr));
+    if (canvas.width !== w || canvas.height !== h) {
+      canvas.width = w; canvas.height = h;
+      gl.viewport(0, 0, w, h);
+    }
+
+    const L = LIGHTING[timeMode] || LIGHTING.day;
+    const eye = getEye();
+    const fwd = norm3([cam.target[0]-eye[0], cam.target[1]-eye[1], cam.target[2]-eye[2]]);
+    const right = norm3(cross3(fwd, [0, 1, 0]));
+    const up = cross3(right, fwd);
+    const aspect = w / h;
+
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+
+    // 1. Sky pass
+    gl.disable(gl.DEPTH_TEST);
+    gl.useProgram(skyProg);
+    gl.bindVertexArray(skyVao);
+    gl.uniform3fv(skyLoc.uSkyTop, L.skyTop);
+    gl.uniform3fv(skyLoc.uSkyHor, L.skyHor);
+    gl.uniform3fv(skyLoc.uSunDir, L.sunDir);
+    gl.uniform3fv(skyLoc.uSunCol, L.sunCol);
+    gl.uniform1f(skyLoc.uStarAmt, L.starAmt);
+    gl.uniform1f(skyLoc.uAspect, aspect);
+    gl.uniform1f(skyLoc.uTanHalf, Math.tan(Math.PI / 8));
+    gl.uniform3fv(skyLoc.uCamFwd, fwd);
+    gl.uniform3fv(skyLoc.uCamRight, right);
+    gl.uniform3fv(skyLoc.uCamUp, up);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+    // 2. Collect up to 8 closest point lights from parcels
+    const allLights = [];
+    for (const p of parcels) {
+      const ox = p.x * PARCEL_SIZE, oz = p.y * PARCEL_SIZE, baseY = (p.baseHeight || 0.8) - 0.35;
+      for (const pl of p.lights || []) {
+        const wx = ox + pl.pos[0], wy = baseY + pl.pos[1], wz = oz + pl.pos[2];
+        const d2 = (wx - cam.target[0])**2 + (wz - cam.target[2])**2;
+        allLights.push({ wx, wy, wz, rad: pl.radius || 10, rgb: hexToRgb(pl.color), intensity: pl.intensity || 1.2, d2 });
+      }
+    }
+    allLights.sort((a, b) => a.d2 - b.d2);
+    const activeLights = allLights.slice(0, 8);
+    const lightPosRad = new Float32Array(32);
+    const lightColInt = new Float32Array(32);
+    activeLights.forEach((lt, i) => {
+      lightPosRad.set([lt.wx, lt.wy, lt.wz, lt.rad], i * 4);
+      lightColInt.set([lt.rgb[0], lt.rgb[1], lt.rgb[2], lt.intensity], i * 4);
+    });
+
+    // 3. World pass
+    gl.enable(gl.DEPTH_TEST);
+    gl.disable(gl.BLEND);
+    gl.depthMask(true);
+    gl.useProgram(prog);
+
+    const vp = mat4Mul(mat4Perspective(Math.PI / 4, aspect, 0.5, 460), mat4LookAt(eye, cam.target, [0, 1, 0]));
+    gl.uniformMatrix4fv(loc.uVP, false, vp);
+    gl.uniform3fv(loc.uSunDir, L.sunDir);
+    gl.uniform3fv(loc.uSunCol, L.sunCol);
+    gl.uniform3fv(loc.uAmb, L.amb);
+    gl.uniform3fv(loc.uFog, L.fog);
+    gl.uniform3fv(loc.uCamPos, eye);
+    gl.uniform1f(loc.uTime, t);
+    gl.uniform1i(loc.uLightCount, activeLights.length);
+    gl.uniform4fv(loc.uLightPosRad, lightPosRad);
+    gl.uniform4fv(loc.uLightColInt, lightColInt);
+
+    // Animated Sea
+    drawMeshObj(meshes.box, mat4TRS([cam.target[0], -0.45, cam.target[2]], [0,0,0], [460, 0.2, 460]), L.sea, {
+      matType: MAT_TYPE_ID.water, roughness: 0.14, metalness: 0.15
+    });
+
+    // Empty buildable grid
+    const cx = Math.round(cam.target[0] / PARCEL_SIZE);
+    const cy = Math.round(cam.target[2] / PARCEL_SIZE);
+    for (let gx = cx - 4; gx <= cx + 4; gx++) {
+      for (let gy = cy - 4; gy <= cy + 4; gy++) {
+        if (Math.abs(gx) > 10 || Math.abs(gy) > 10 || parcelMap.has(`${gx},${gy}`)) continue;
+        const isSel = selectedCoord && selectedCoord.x === gx && selectedCoord.y === gy;
+        const isHov = hoveredCoord && hoveredCoord.x === gx && hoveredCoord.y === gy;
+        const col = isSel ? [0.18, 0.80, 0.45] : isHov ? [0.22, 0.58, 0.82] : [0.10, 0.21, 0.33];
+        const em = isSel ? 0.55 : isHov ? 0.32 : 0.04;
+        drawMeshObj(meshes.box, mat4TRS([gx * PARCEL_SIZE, -0.22, gy * PARCEL_SIZE], [0,0,0], [PARCEL_SIZE - 1.1, 0.14, PARCEL_SIZE - 1.1]), col, { emissive: em });
+      }
+    }
+
+    // Parcels (collect transparent objects for second pass)
+    const transparentQueue = [];
+    for (const p of parcels) {
+      const ox = p.x * PARCEL_SIZE, oz = p.y * PARCEL_SIZE;
+      const bh = p.baseHeight || 0.8;
+      const isSel = selectedCoord && selectedCoord.x === p.x && selectedCoord.y === p.y;
+      const groundMat = p.biome === 'stone' || p.biome === 'volcanic' ? MAT_TYPE_ID.stone
+        : p.biome === 'water' ? MAT_TYPE_ID.water
+        : p.biome === 'grass' || p.biome === 'forest' || p.biome === 'garden' ? MAT_TYPE_ID.foliage
+        : MAT_TYPE_ID.matte;
+
+      if (p.terrain) {
+        const key = `${p.id}:${p.updatedAt || ''}:${p.terrain.grid}`;
+        const tm = terrainCache.get(key);
+        if (tm) {
+          drawMeshObj(tm, mat4TRS([ox, 0, oz], [0,0,0], [1,1,1]), hexToRgb(p.groundColor), {
+            matType: groundMat, emissive: isSel ? 0.1 : 0, roughness: 0.82
+          });
+        }
+      } else {
+        drawMeshObj(meshes.box, mat4TRS([ox, bh * 0.5 - 0.35, oz], [0,0,0], [PARCEL_SIZE - 0.15, bh, PARCEL_SIZE - 0.15]), hexToRgb(p.groundColor), {
+          matType: groundMat, emissive: isSel ? 0.12 : 0, roughness: 0.82
+        });
+      }
+
+      if (isSel) {
+        drawMeshObj(meshes.box, mat4TRS([ox, -0.15, oz], [0,0,0], [PARCEL_SIZE + 0.5, 0.12, PARCEL_SIZE + 0.5]), [0.25, 0.92, 0.55], { emissive: 0.8 });
+      }
+
+      const baseY = bh - 0.35;
+      for (const o of p.objects || []) {
+        let [px, py, pz] = o.pos;
+        let [rx, ry, rz] = o.rot || [0,0,0];
+        let [sx, sy, sz] = o.size;
+        if (o.anim) {
+          const sp = o.anim.speed || 1, amp = o.anim.amp || 0.25;
+          if (o.anim.type === 'spin') ry += t * sp;
+          else if (o.anim.type === 'bob') py += Math.sin(t * sp) * amp;
+          else if (o.anim.type === 'sway') ry += Math.sin(t * sp) * amp;
+          else if (o.anim.type === 'pulse') { const f = 1 + Math.sin(t * sp) * amp; sx *= f; sy *= f; sz *= f; }
+          else if (o.anim.type === 'orbit') { px += Math.cos(t * sp) * amp; pz += Math.sin(t * sp) * amp; }
+        }
+        const m = o.material || null;
+        const opacity = m?.opacity ?? 1;
+        const opts = {
+          emissive: o.emissive || 0,
+          roughness: m?.roughness ?? 0.72,
+          metalness: m?.metalness ?? 0,
+          opacity,
+          matType: m ? (MAT_TYPE_ID[m.type] ?? 0) : 0
+        };
+        const modelMat = mat4TRS([ox + px, baseY + py, oz + pz], [rx, ry, rz], [sx, sy, sz]);
+        const mesh = meshes[o.kind] || meshes.box;
+        const rgb = hexToRgb(o.color);
+        if (opacity < 0.99) {
+          const dist2 = (ox + px - eye[0])**2 + (baseY + py - eye[1])**2 + (oz + pz - eye[2])**2;
+          transparentQueue.push({ mesh, modelMat, rgb, opts, dist2 });
+        } else {
+          drawMeshObj(mesh, modelMat, rgb, opts);
+        }
+      }
+    }
+
+    // 4. Transparent pass (sorted back-to-front)
+    if (transparentQueue.length) {
+      transparentQueue.sort((a, b) => b.dist2 - a.dist2);
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      gl.depthMask(false);
+      for (const item of transparentQueue) {
+        drawMeshObj(item.mesh, item.modelMat, item.rgb, item.opts);
+      }
+      gl.depthMask(true);
+      gl.disable(gl.BLEND);
+    }
+
+    // Report lightweight stats ~every 700 ms
+    frames++;
+    if (nowMs - lastStatsMs >= 700) {
+      const fps = Math.round((frames * 1000) / (nowMs - lastStatsMs));
+      frames = 0;
+      lastStatsMs = nowMs;
+      window.parent.postMessage({ type: 'mundo:stats', fps, drawCalls }, '*');
+    }
+  }
+
+  window.parent.postMessage({ type: 'mundo:ready' }, '*');
+  requestAnimationFrame(render);
+})();
+</script>
+</body>
+</html>

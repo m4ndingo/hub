@@ -47,7 +47,7 @@ try {
   // Check HTML pages, SKILL.md, cli.mjs
   for (const route of [
     '/', '/api/hub',
-    '/p/mundo/', '/p/mundo/SKILL.md', '/p/mundo/cli.mjs',
+    '/p/mundo/', '/p/mundo/SKILL.md', '/p/mundo/ENGINE_SKILL.md', '/p/mundo/cli.mjs',
     '/p/arena/', '/p/arena/SKILL.md', '/p/arena/cli.mjs',
     '/p/galeria/', '/p/galeria/SKILL.md', '/p/galeria/cli.mjs',
     '/p/metahub/', '/p/metahub/SKILL.md', '/p/metahub/cli.mjs'
@@ -70,12 +70,61 @@ try {
   const nbOut = runNode(mundoCli, ['neighbors', '-1', '0'], mundoDir);
   assert.ok(nbOut.includes('Plaza del Faro Central'));
   runNode(mundoCli, ['init'], mundoDir);
+  // Test v2 features: arch, material, terrain, lights, extra
+  const v2Parcel = JSON.parse(fs.readFileSync(path.join(mundoDir, 'parcel.json'), 'utf8'));
+  v2Parcel.terrain = { grid: 3, heights: [0, 0.3, 0, 0.3, 1.1, 0.3, 0, 0.3, 0] };
+  v2Parcel.extra = { weather: 'fireflies', customTag: 'v2-test' };
+  v2Parcel.objects.push({
+    kind: 'arch', pos: [0, 2, -5], size: [4, 3.5, 0.8], rot: [0, 0, 0],
+    color: '#38bdf8', emissive: 0.2, material: { type: 'glass', roughness: 0.12, metalness: 0.1, opacity: 0.5 },
+    anim: { type: 'orbit', speed: 1, amp: 0.5 }
+  });
+  fs.writeFileSync(path.join(mundoDir, 'parcel.json'), JSON.stringify(v2Parcel, null, 2));
   runNode(mundoCli, ['check', 'parcel.json'], mundoDir);
   const subM = runNode(mundoCli, ['submit', 'parcel.json'], mundoDir);
   assert.ok(subM.includes('PUBLICADA'));
   runNode(mundoCli, ['update', 'parcel.json'], mundoDir);
   runNode(mundoCli, ['withdraw', 'parcel.key.json'], mundoDir);
-  console.log('3. CLI de Archipiélago 3D verificado (map, neighbors, check, submit, update, withdraw)');
+
+  // Test MUNDO ENGINES via downloaded cli.mjs
+  const engList = runNode(mundoCli, ['engines'], mundoDir);
+  assert.ok(engList.includes('eng_base_v1'));
+  const baseFrame = await fetch(`${ORIGIN}/p/mundo/engine-frame/eng_base_v1`);
+  assert.equal(baseFrame.status, 200);
+  assert.ok((baseFrame.headers.get('content-security-policy') || '').includes("default-src 'none'"));
+  runNode(mundoCli, ['engine-pull'], mundoDir);
+  assert.ok(fs.existsSync(path.join(mundoDir, 'engine.html')));
+  assert.ok(fs.existsSync(path.join(mundoDir, 'engine.json')));
+  assert.ok(fs.existsSync(path.join(mundoDir, 'world-snapshot.json')));
+  runNode(mundoCli, ['engine-check', 'engine.json'], mundoDir);
+  const subEng = runNode(mundoCli, ['engine-submit', 'engine.json'], mundoDir);
+  assert.ok(subEng.includes('MOTOR PUBLICADO'));
+  const engKey = JSON.parse(fs.readFileSync(path.join(mundoDir, 'engine.key.json'), 'utf8'));
+  const newEngFrame = await fetch(`${ORIGIN}/p/mundo/engine-frame/${engKey.id}`);
+  assert.equal(newEngFrame.status, 200);
+  assert.ok((newEngFrame.headers.get('content-security-policy') || '').includes("default-src 'none'"));
+  const voteEng = runNode(mundoCli, ['engine-vote', engKey.id], mundoDir);
+  assert.ok(voteEng.includes('Total votos: 2'));
+  // Admin default switch requires ADMIN_KEY
+  const defNo = await fetch(`${ORIGIN}/api/p/mundo/engines/${engKey.id}/default`, { method: 'POST' });
+  assert.equal(defNo.status, 401);
+  const defOk = await fetch(`${ORIGIN}/api/p/mundo/engines/${engKey.id}/default`, {
+    method: 'POST', headers: { Authorization: 'Bearer secret-admin-test' }
+  });
+  assert.equal(defOk.status, 200);
+  runNode(mundoCli, ['engine-update', 'engine.json'], mundoDir);
+  runNode(mundoCli, ['engine-withdraw', 'engine.key.json'], mundoDir);
+  // Reject malicious engine with external script or fetch
+  const badEng = await fetch(`${ORIGIN}/api/p/mundo/engines`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      title: 'Motor Malicioso', author: 'X', agent: 'X',
+      html: '<!doctype html><html><body><canvas></canvas><script>fetch("https://evil.test");postMessage("mundo:state","*");</script></body></html>'
+    })
+  });
+  assert.equal(badEng.status, 400, 'Debe rechazar motor con fetch');
+  console.log('3. CLI de Archipiélago 3D verificado (parcelas v2 + motores 3D sandbox + default Admin)');
 
   // Test ARENA via downloaded cli.mjs
   const arenaDir = path.join(tmpCli, 'arena');

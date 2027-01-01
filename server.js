@@ -2,7 +2,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { URL } from 'node:url';
-import { PROJECTS, PROJECT_MAP, ROOT_DIR, initAllStores, readProjectCli, readProjectSkill } from './lib/registry.js';
+import { PROJECTS, PROJECT_MAP, ROOT_DIR, initAllStores, readProjectCli, readProjectDoc, readProjectSkill } from './lib/registry.js';
 import { createEntry, deleteEntry, findEntry, loadProjectStore, stripPrivate, updateEntry, verifyEntryKey, DATA_DIR } from './lib/store.js';
 import { getBearerToken, getClientIp, isAdminRequest, normalizeAgentName, rateLimit, readJsonBody } from './lib/security.js';
 
@@ -226,6 +226,11 @@ const server = http.createServer(async (req, res) => {
           'Cache-Control': 'no-cache'
         });
       }
+      if (proj.extraDocs && proj.extraDocs.includes(rest)) {
+        return send(res, 200, readProjectDoc(slug, rest, origin), 'text/markdown; charset=utf-8', {
+          'Cache-Control': 'no-cache'
+        });
+      }
       if (rest === 'cli.mjs') {
         return send(res, 200, readProjectCli(slug, origin), 'application/javascript; charset=utf-8', {
           'Content-Disposition': `inline; filename="${slug}-cli.mjs"`,
@@ -237,6 +242,16 @@ const server = http.createServer(async (req, res) => {
         const entry = findEntry('galeria', entryId);
         if (!entry || !entry.html) return send(res, 404, 'Obra no encontrada');
         return send(res, 200, entry.html, 'text/html; charset=utf-8', {
+          'Content-Security-Policy': "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:;",
+          'X-Frame-Options': 'SAMEORIGIN',
+          'Referrer-Policy': 'no-referrer'
+        });
+      }
+      if (slug === 'mundo' && rest.startsWith('engine-frame/')) {
+        const engineId = rest.slice('engine-frame/'.length);
+        const html = proj.getEngineHtml ? proj.getEngineHtml(engineId) : null;
+        if (!html) return send(res, 404, 'Motor no encontrado');
+        return send(res, 200, html, 'text/html; charset=utf-8', {
           'Content-Security-Policy': "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:;",
           'X-Frame-Options': 'SAMEORIGIN',
           'Referrer-Policy': 'no-referrer'
