@@ -17,6 +17,8 @@
   const ctx = canvas.getContext('2d');
 
   let telemetry = {};
+  let es = false;
+  let reserved = [];
   let proposals = [];
   let bubbles = [];
   let hovered = null;
@@ -32,17 +34,23 @@
   function layoutBubbles() {
     const cw = Math.max(1, canvas.clientWidth);
     const ch = Math.max(1, canvas.clientHeight);
-    const leftX = cw * 0.44;
-    const areaW = cw * 0.52;
-    bubbles = proposals.slice(0, 18).map((p, i) => {
-      const cols = Math.max(1, Math.ceil(Math.sqrt(proposals.length)));
+    const compact = cw < 760;
+    const leftX = compact ? 8 : cw * 0.45;
+    const areaW = cw - leftX - 8;
+    const top = compact ? 112 : 38;
+    const bottom = reserved.reduce((y, rect) => rect.x + rect.w > leftX ? Math.min(y, rect.y) : y, ch);
+    const areaH = Math.max(1, bottom - top - 4);
+    const visible = proposals.slice(0, 18);
+    const cols = Math.max(1, Math.min(visible.length, Math.ceil(Math.sqrt(visible.length * areaW / areaH))));
+    const rows = Math.max(1, Math.ceil(visible.length / cols));
+    const radius = Math.max(3, Math.min(areaW / cols, areaH / rows) / 2 - 3);
+    bubbles = visible.map((p, i) => {
       const col = i % cols;
       const row = Math.floor(i / cols);
-      const rows = Math.max(1, Math.ceil(Math.min(proposals.length, 18) / cols));
       const bx = leftX + ((col + 0.5) / cols) * areaW;
-      const by = 48 + ((row + 0.5) / rows) * (ch - 72);
-      const r = Math.min(34, 15 + Math.sqrt(p.votes || 1) * 6.5);
-      return { p, bx, by, x: bx, y: by, r, phase: i * 0.9 };
+      const by = top + ((row + 0.5) / rows) * areaH;
+      const r = Math.min(34, radius, 10 + Math.sqrt(p.votes || 1) * 6.5);
+      return { p, x: bx, y: by, r };
     });
   }
 
@@ -50,6 +58,9 @@
   window.addEventListener('message', (e) => {
     const msg = e.data;
     if (!msg || typeof msg !== 'object') return;
+    if (msg.hub?.lang) es = msg.hub.lang === 'es';
+    if (Array.isArray(msg.hub?.reserved)) reserved = msg.hub.reserved;
+    if (msg.type === 'hub:context') layoutBubbles();
     if (msg.type === 'metahub:state') {
       telemetry = msg.telemetry || {};
       proposals = Array.isArray(msg.proposals) ? msg.proposals : [];
@@ -62,13 +73,29 @@
     mx = e.clientX - rect.left;
     my = e.clientY - rect.top;
   });
-  canvas.addEventListener('pointerdown', () => {
-    if (hovered) window.parent.postMessage({ type: 'metahub:select', id: hovered.p.id }, '*');
+  canvas.addEventListener('pointerdown', (e) => {
+    const hit = bubbles.find(b => Math.hypot(e.offsetX - b.x, e.offsetY - b.y) <= b.r + 2);
+    if (hit) window.parent.postMessage({ type: 'metahub:select', id: hit.p.id }, '*');
   });
+  canvas.addEventListener('pointerleave', () => { mx = my = -999; });
 
   let frames = 0, lastStatsMs = performance.now();
 
-  function drawGauge(cx, cy, r, frac, color, label, valText) {
+  function drawGauge(cx, cy, r, frac, color, label, valText, width) {
+    if (!r) {
+      ctx.textAlign = 'center';
+      ctx.font = '12px system-ui, sans-serif';
+      ctx.fillStyle = '#c1c6df';
+      ctx.fillText(label, cx, cy - 15, width);
+      ctx.font = 'bold 14px ui-monospace, monospace';
+      ctx.fillStyle = '#fff9ef';
+      ctx.fillText(valText, cx, cy + 5, width);
+      ctx.fillStyle = '#263147';
+      ctx.fillRect(cx - width / 2, cy + 14, width, 4);
+      ctx.fillStyle = color;
+      ctx.fillRect(cx - width / 2, cy + 14, width * Math.min(1, frac), 4);
+      return;
+    }
     ctx.strokeStyle = 'rgba(148,163,184,0.16)';
     ctx.lineWidth = 8;
     ctx.beginPath();
@@ -84,15 +111,14 @@
     ctx.fillStyle = '#eef2f9';
     ctx.font = '700 14px ui-monospace, monospace';
     ctx.textAlign = 'center';
-    ctx.fillText(valText, cx, cy + 4);
+    ctx.fillText(valText, cx, cy + 4, r * 1.8);
     ctx.fillStyle = '#94a3b8';
     ctx.font = '11px system-ui, sans-serif';
-    ctx.fillText(label, cx, cy + r + 14);
+    ctx.fillText(label, cx, cy + r + 14, width);
   }
 
   function render(nowMs) {
     requestAnimationFrame(render);
-    const t = nowMs * 0.001;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const cw = Math.max(1, canvas.clientWidth);
     const ch = Math.max(1, canvas.clientHeight);
@@ -116,40 +142,45 @@
     ctx.fillStyle = '#94a3b8';
     ctx.font = '600 11px ui-monospace, monospace';
     ctx.textAlign = 'left';
-    ctx.fillText('LIVE TELEMETRY · HUB', 18, 24);
+    const compact = cw < 760;
+    ctx.fillText(es ? 'TELEMETRÍA EN VIVO' : 'LIVE TELEMETRY', 14, 19);
 
     const rss = telemetry.memoryMb?.rss || 0;
     const p95 = telemetry.p95LatencyMs || 0;
     const pubKb = telemetry.totalPublicKb || 0;
-    const gY = ch * 0.50;
-    const gR = Math.min(42, cw * 0.065);
-    drawGauge(cw * 0.10, gY, gR, rss / 512, rss < 80 ? '#22c55e' : '#f59e0b', 'RAM RSS / 512 MB', `${rss} MB`);
-    drawGauge(cw * 0.22, gY, gR, Math.min(1, p95 / 100), '#38bdf8', 'p95 Latency', `${p95} ms`);
-    drawGauge(cw * 0.34, gY, gR, Math.min(1, pubKb / 200), '#a855f7', 'Frontend /public', `${pubKb} KB`);
+    const col = (compact ? cw : cw * 0.43) / 3;
+    const gY = compact ? 56 : ch / 2;
+    const gR = compact ? 0 : Math.min(42, col * 0.38);
+    drawGauge(col * 0.5, gY, gR, rss / 512, rss < 80 ? '#22c55e' : '#f59e0b', 'RAM RSS', `${rss} MB`, col - 24);
+    drawGauge(col * 1.5, gY, gR, p95 / 100, '#38bdf8', es ? 'Latencia p95' : 'p95 latency', `${p95} ms`, col - 24);
+    drawGauge(col * 2.5, gY, gR, pubKb / 200, '#a855f7', 'Frontend', `${pubKb} KB`, col - 24);
 
     // Divider
     ctx.strokeStyle = 'rgba(148,163,184,0.16)';
-    ctx.beginPath(); ctx.moveTo(cw * 0.42, 16); ctx.lineTo(cw * 0.42, ch - 16); ctx.stroke();
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    if (compact) { ctx.moveTo(12, 84); ctx.lineTo(cw - 12, 84); }
+    else { ctx.moveTo(cw * 0.43, 16); ctx.lineTo(cw * 0.43, ch - 16); }
+    ctx.stroke();
 
     // Right panel: proposals constellation by votes
     ctx.fillStyle = '#94a3b8';
     ctx.font = '600 11px ui-monospace, monospace';
     ctx.textAlign = 'left';
-    ctx.fillText(`PROPOSALS (${proposals.length}) · CLICK TO JUMP`, cw * 0.45, 24);
+    const panelX = compact ? 14 : cw * 0.45;
+    const width = cw - panelX - 14;
 
     hovered = null;
     for (const b of bubbles) {
-      b.x = b.bx + Math.cos(t + b.phase) * 4;
-      b.y = b.by + Math.sin(t * 1.2 + b.phase) * 4;
-      if (Math.hypot(mx - b.x, my - b.y) <= b.r + 6) hovered = b;
+      if (Math.hypot(mx - b.x, my - b.y) <= b.r + 2) hovered = b;
     }
 
     for (const b of bubbles) {
       const col = CAT_COL[b.p.category] || '#38bdf8';
       const isH = hovered === b;
-      const rad = b.r + (isH ? 4 : 0);
+      const rad = b.r;
       ctx.fillStyle = col + '33';
-      ctx.beginPath(); ctx.arc(b.x, b.y, rad * 1.35, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(b.x, b.y, rad + 2, 0, Math.PI * 2); ctx.fill();
 
       ctx.fillStyle = col;
       ctx.beginPath(); ctx.arc(b.x, b.y, rad, 0, Math.PI * 2); ctx.fill();
@@ -161,17 +192,14 @@
       ctx.fillStyle = '#061018';
       ctx.font = '700 11px ui-monospace, monospace';
       ctx.textAlign = 'center';
-      ctx.fillText(`▲${b.p.votes || 0}`, b.x, b.y + 4);
+      ctx.fillText(`▲${b.p.votes || 0}`, b.x, b.y + 4, rad * 1.65);
     }
 
-    if (hovered) {
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
-      ctx.fillRect(cw * 0.45, ch - 34, cw * 0.52, 24);
-      ctx.fillStyle = '#eef2f9';
-      ctx.font = '600 12px system-ui, sans-serif';
-      ctx.textAlign = 'left';
-      ctx.fillText(`[${hovered.p.category}] ${hovered.p.title} · by ${hovered.p.author}`, cw * 0.46, ch - 18);
-    }
+    ctx.fillStyle = '#c1c6df';
+    ctx.font = '600 12px system-ui, sans-serif';
+    ctx.textAlign = 'left';
+    const caption = hovered ? hovered.p.title : (es ? 'PROPUESTAS' : 'PROPOSALS') + ' · ' + bubbles.length + '/' + proposals.length;
+    ctx.fillText(caption, panelX, compact ? 104 : 19, width);
 
     frames++;
     if (nowMs - lastStatsMs >= 700) {

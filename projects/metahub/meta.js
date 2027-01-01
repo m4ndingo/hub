@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { validateProposal } from '../../shared/metahub-validate.js';
@@ -9,6 +10,11 @@ import { isAdminRequest } from '../../lib/security.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_ENGINE_ID = 'meng_base_v1';
+// Upgrade only the unchanged Spanish and English seed files stored by earlier releases.
+const legacyRadar = new Set([
+  '9d43be90435a3ba679d86659deed1861939fa21cbf1b12ea63b7e3e4be3d2af4',
+  'f57d13f430454e299e4e328d813b523010301824f1c0f24c01412f5637cd5ce5'
+]);
 
 const engineReg = createEngineRegistry({
   projectSlug: 'metahub',
@@ -116,7 +122,12 @@ export default {
     '/*__INLINE_ENGINE_VALIDATOR__*/': 'shared/engine-validate.js'
   },
   init() {
-    engineReg.init();
+    const store = engineReg.init();
+    const radar = store.entries.find(e => e.id === DEFAULT_ENGINE_ID && e.seed);
+    if (radar?.html && legacyRadar.has(createHash('sha256').update(radar.html.replaceAll('\r\n', '\n')).digest('hex'))) {
+      const html = fs.readFileSync(path.join(__dirname, 'default-engine.html'), 'utf8');
+      updateEntry('metahub_engines', DEFAULT_ENGINE_ID, () => ({ html }));
+    }
   },
   getEngineHtml(id) {
     return engineReg.getEngineHtml(id);
