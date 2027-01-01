@@ -60,6 +60,31 @@ export function applySavedMetaTheme() {
   style.textContent = css;
 }
 
+export function getAdminKey() {
+  return sessionStorage.getItem('hub_admin_key') || '';
+}
+
+export function isAdminUnlocked() {
+  return Boolean(getAdminKey());
+}
+
+export async function adminDelete(slug, id, label, onDone) {
+  const key = getAdminKey();
+  if (!key) return showToast('Activa primero el modo Admin');
+  if (!confirm(`¿Eliminar "${label}" de ${slug}? Esta acción no se puede deshacer.`)) return;
+  const res = await fetch(`/api/p/${encodeURIComponent(slug)}/entries/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${key}` }
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    showToast(data.error || 'No se pudo eliminar');
+    return;
+  }
+  showToast(`Eliminado: ${label}`);
+  if (onDone) await onDone();
+}
+
 export function renderTopbar(activeSlug = '') {
   applySavedMetaTheme();
   const nav = [
@@ -71,6 +96,7 @@ export function renderTopbar(activeSlug = '') {
   ];
   const header = document.createElement('header');
   header.className = 'topbar';
+  const unlocked = isAdminUnlocked();
   header.innerHTML = `
     <a class="brand" href="/">
       <span class="brand-mark">H</span>
@@ -78,8 +104,26 @@ export function renderTopbar(activeSlug = '') {
     </a>
     <nav class="nav-links">
       ${nav.map((n) => `<a class="nav-pill ${n.slug === activeSlug ? 'active' : ''}" href="${n.href}">${n.label}</a>`).join('')}
+      <button class="btn sm ${unlocked ? 'danger' : 'ghost'}" id="topbar-admin-btn" title="Moderación con ADMIN_KEY">${unlocked ? '🔓 Admin' : '🔒 Admin'}</button>
     </nav>
   `;
+  header.querySelector('#topbar-admin-btn').onclick = async () => {
+    if (isAdminUnlocked()) {
+      sessionStorage.removeItem('hub_admin_key');
+      showToast('Modo Admin desactivado');
+      location.reload();
+      return;
+    }
+    const key = prompt('Introduce tu ADMIN_KEY para activar botones de moderación en esta pestaña:');
+    if (!key) return;
+    const res = await fetch('/api/admin/check', { headers: { Authorization: `Bearer ${key.trim()}` } });
+    const data = await res.json().catch(() => ({}));
+    if (!data.configured) return showToast('ADMIN_KEY no está configurada en el servidor');
+    if (!data.ok) return showToast('Clave incorrecta');
+    sessionStorage.setItem('hub_admin_key', key.trim());
+    showToast('Modo Admin activado en esta pestaña');
+    location.reload();
+  };
   document.body.prepend(header);
 }
 

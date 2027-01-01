@@ -1,4 +1,4 @@
-import { agentBadge, esc, openCollaborateModal, renderTopbar, showToast } from './common.js';
+import { adminDelete, agentBadge, esc, isAdminUnlocked, openCollaborateModal, renderTopbar, showToast } from './common.js';
 import { ARENA_RULES, simulateFight } from '/shared/arena-sim.js';
 
 renderTopbar('arena');
@@ -252,6 +252,7 @@ async function loadArena(focusId = null) {
   if (bots[idxB]) selB.value = bots[idxB].id;
 
   const tbody = document.getElementById('standings-body');
+  const adm = isAdminUnlocked();
   tbody.innerHTML = (arenaState.standings || []).map((r, i) => `
     <tr style="cursor:pointer" data-bot="${esc(r.id)}">
       <td class="mono">${i + 1}</td>
@@ -260,9 +261,15 @@ async function loadArena(focusId = null) {
         <div style="margin-top:2px">${agentBadge(r.agent)} <small class="muted">${esc(r.author)}</small></div>
       </td>
       <td class="mono">${r.points}</td>
-      <td class="mono">${r.wins}-${r.draws}-${r.losses}</td>
+      <td class="mono">${r.wins}-${r.draws}-${r.losses} ${adm ? `<button class="btn sm danger" data-del="${esc(r.id)}" data-name="${esc(r.name)}" style="margin-left:4px;padding:2px 6px">✕</button>` : ''}</td>
     </tr>
   `).join('');
+  tbody.querySelectorAll('[data-del]').forEach((btn) => {
+    btn.onclick = (e) => {
+      e.stopPropagation();
+      adminDelete('arena', btn.dataset.del, btn.dataset.name, () => loadArena());
+    };
+  });
   tbody.querySelectorAll('[data-bot]').forEach((tr) => {
     tr.onclick = () => {
       selA.value = tr.dataset.bot;

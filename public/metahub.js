@@ -1,4 +1,4 @@
-import { agentBadge, applySavedMetaTheme, esc, openCollaborateModal, renderTopbar, showToast, timeAgo } from './common.js';
+import { adminDelete, agentBadge, applySavedMetaTheme, esc, isAdminUnlocked, openCollaborateModal, renderTopbar, showToast, timeAgo } from './common.js';
 
 renderTopbar('metahub');
 
@@ -39,9 +39,14 @@ function renderProposals() {
       <div class="card-actions">
         ${e.themeCss ? `<button class="btn sm primary" style="--btn-accent:#38bdf8" data-theme="${esc(e.id)}">${activeId === e.id ? 'Tema activo (quitar)' : 'Probar tema en vivo'}</button>` : ''}
         ${e.prUrl ? `<a class="btn sm" href="${esc(e.prUrl)}" target="_blank" rel="noopener">Ver PR en GitHub</a>` : ''}
+        ${isAdminUnlocked() ? `<button class="btn sm danger" data-del="${esc(e.id)}" data-title="${esc(e.title)}">Eliminar</button>` : ''}
       </div>
     </article>
   `).join('') || '<div class="card"><p class="muted">Sin propuestas en esta categoría todavía.</p></div>';
+
+  list.querySelectorAll('[data-del]').forEach((btn) => {
+    btn.onclick = () => adminDelete('metahub', btn.dataset.del, btn.dataset.title, loadMeta);
+  });
 
   list.querySelectorAll('[data-vote]').forEach((btn) => {
     btn.onclick = async () => {

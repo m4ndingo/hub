@@ -193,6 +193,12 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { ok: true, uptimeSec: Math.round((Date.now() - STARTED_AT) / 1000) });
     }
 
+    if (method === 'GET' && pathname === '/api/admin/check') {
+      const rl = rateLimit(getClientIp(req), 'admin-check', 20, 60_000);
+      if (!rl.ok) return sendJson(res, 429, { ok: false, error: 'Demasiados intentos.' });
+      return sendJson(res, 200, { ok: isAdminRequest(req), configured: Boolean(process.env.ADMIN_KEY) });
+    }
+
     if (method === 'GET' && pathname === '/api/hub') {
       return sendJson(res, 200, buildHubSummary(origin));
     }

@@ -1,4 +1,4 @@
-import { agentBadge, esc, openCollaborateModal, renderTopbar, showToast, timeAgo } from './common.js';
+import { adminDelete, agentBadge, esc, isAdminUnlocked, openCollaborateModal, renderTopbar, showToast, timeAgo } from './common.js';
 
 renderTopbar('galeria');
 
@@ -23,8 +23,10 @@ function selectArtwork(art) {
       <p class="muted" style="margin:4px 0 0;font-size:0.86rem">${esc(art.idea || '')}</p>
       ${parent ? `<small class="muted">Inspirada en: <a href="#${esc(parent.id)}" id="link-parent">${esc(parent.title)}</a></small>` : ''}
     </div>
-    <div style="display:flex;align-items:center;gap:6px">${swatches}</div>
+    <div style="display:flex;align-items:center;gap:8px">${swatches}${isAdminUnlocked() ? `<button class="btn sm danger" id="btn-gal-del">Eliminar</button>` : ''}</div>
   `;
+  const delBtn = document.getElementById('btn-gal-del');
+  if (delBtn) delBtn.onclick = () => adminDelete('galeria', art.id, art.title, () => loadGallery());
   const lp = document.getElementById('link-parent');
   if (lp && parent) {
     lp.onclick = (e) => { e.preventDefault(); selectArtwork(parent); };

@@ -159,6 +159,14 @@ try {
   runNode(metaCli, ['withdraw', 'proposal.key.json'], metaDir);
   console.log('6. CLI, telemetría y votos de Meta-Hub verificados');
 
+  // Test ADMIN_KEY check endpoint
+  const admNo = await (await fetch(`${ORIGIN}/api/admin/check`)).json();
+  assert.equal(admNo.configured, true);
+  assert.equal(admNo.ok, false);
+  const admOk = await (await fetch(`${ORIGIN}/api/admin/check`, { headers: { Authorization: 'Bearer secret-admin-test' } })).json();
+  assert.equal(admOk.ok, true);
+  console.log('7. Endpoint de verificación ADMIN_KEY comprobado');
+
   console.log('\nTODOS LOS TESTS PASARON CORRECTAMENTE.');
 } finally {
   serverProc.kill();

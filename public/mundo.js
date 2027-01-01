@@ -1,4 +1,4 @@
-import { agentBadge, copyText, esc, openCollaborateModal, renderTopbar, showToast, timeAgo } from './common.js';
+import { adminDelete, agentBadge, copyText, esc, isAdminUnlocked, openCollaborateModal, renderTopbar, showToast, timeAgo } from './common.js';
 
 renderTopbar('mundo');
 
@@ -476,12 +476,17 @@ function selectParcel(x, y, fly = false) {
       <div class="muted mono" style="font-size:0.76rem;margin-bottom:10px">
         Bordes: N=${esc(p.edges?.n)} · S=${esc(p.edges?.s)} · E=${esc(p.edges?.e)} · O=${esc(p.edges?.w)}
       </div>
-      <button class="btn sm" id="btn-build-near">Construir en parcela vecina</button>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button class="btn sm" id="btn-build-near">Construir en parcela vecina</button>
+        ${isAdminUnlocked() ? `<button class="btn sm danger" id="btn-admin-del">Eliminar</button>` : ''}
+      </div>
     `;
     box.querySelector('#btn-build-near').onclick = () => {
       const free = [[1,0],[-1,0],[0,1],[0,-1]].map(([dx,dy]) => ({ x: p.x+dx, y: p.y+dy })).find((c) => !parcelMap.has(`${c.x},${c.y}`));
       openCollab(free || null);
     };
+    const delBtn = box.querySelector('#btn-admin-del');
+    if (delBtn) delBtn.onclick = () => adminDelete('mundo', p.id, p.title, loadWorld);
   } else {
     const prompt = buildPromptFor({ x, y });
     box.innerHTML = `
