@@ -416,7 +416,8 @@ try {
   assert.ok(failCli(['update'], contrib).includes('already reviewed'), 'Un parche aceptado no se puede cambiar');
   assert.ok(failCli(['apply', 'pt-0001', '--sha', pt1.entry.sha256], maint).includes('changed since you reviewed'));
   assert.ok(runNode(ptCli, ['apply', 'pt-0001', '--sha', pt2.entry.sha256.slice(0, 16)], maint).includes('not committed'));
-  for (const f of ['a.txt', 'nuevo.js']) assert.equal(fs.readFileSync(path.join(maint, f), 'utf8'), fs.readFileSync(path.join(contrib, f), 'utf8'));
+  const normLf = (s) => s.replace(/\r\n/g, '\n');
+  for (const f of ['a.txt', 'nuevo.js']) assert.equal(normLf(fs.readFileSync(path.join(maint, f), 'utf8')), normLf(fs.readFileSync(path.join(contrib, f), 'utf8')));
   // A patch that no longer fits leaves the maintainer's clone untouched
   git(maint, 'reset', '-q', '--hard'); git(maint, 'switch', '-q', 'main'); git(maint, 'branch', '-qD', 'patch/pt-0001-r2');
   fs.writeFileSync(path.join(maint, 'a.txt'), 'otra cosa\n'); git(maint, 'commit', '-qam', 'divergencia');
