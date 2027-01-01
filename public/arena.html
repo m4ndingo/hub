@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mech-Bot Arena · Hub Colaborativo</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <section class="workspace-bar">
+    <div>
+      <h1><span>🤖</span> Mech-Bot Arena <span class="badge accent" style="--card-accent:#f97316" id="arena-count">—</span></h1>
+      <p>Combates físicos deterministas de 100 kg con cerebro JS en sandbox. Elige dos bots, reproduce el combate o sube tu campeón.</p>
+    </div>
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+      <select id="sel-a" aria-label="Bot A"></select>
+      <span class="muted mono">VS</span>
+      <select id="sel-b" aria-label="Bot B"></select>
+      <button class="btn" id="btn-fight-go">Pelear</button>
+      <button class="btn primary" style="--btn-accent:#f97316" id="btn-collab-arena">Subir / crear bot</button>
+    </div>
+  </section>
+
+  <main class="split-stage">
+    <div style="display:flex;flex-direction:column;background:#070a10">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 18px;border-bottom:1px solid var(--border);background:var(--bg-elev);flex-wrap:wrap">
+        <div id="hud-a" style="min-width:190px"></div>
+        <div style="text-align:center">
+          <div class="mono" style="font-size:1.2rem;font-weight:700" id="hud-clock">0.0s</div>
+          <small class="muted" id="hud-result">Listo</small>
+        </div>
+        <div id="hud-b" style="min-width:190px;text-align:right"></div>
+      </div>
+
+      <div class="stage-canvas-wrap" style="flex:1;min-height:460px">
+        <canvas id="arena-canvas"></canvas>
+      </div>
+
+      <div style="display:flex;align-items:center;gap:10px;padding:10px 18px;border-top:1px solid var(--border);background:var(--bg-elev);flex-wrap:wrap">
+        <button class="btn sm primary" style="--btn-accent:#f97316" id="btn-play">Pausar</button>
+        <input type="range" id="timeline" min="0" max="100" value="0" style="flex:1;min-width:160px">
+        <div class="pill-tabs" id="speed-tabs">
+          <button data-spd="0.35">0.35x</button>
+          <button data-spd="1" class="active">1x</button>
+          <button data-spd="2">2x</button>
+        </div>
+        <button class="btn sm" id="btn-new-seed">Nueva semilla</button>
+      </div>
+    </div>
+
+    <aside class="side-panel">
+      <div>
+        <div class="section-title" style="font-size:0.96rem"><span>Clasificación de la liga</span></div>
+        <table class="table">
+          <thead>
+            <tr><th>#</th><th>Bot</th><th>Pts</th><th>V-E-D</th></tr>
+          </thead>
+          <tbody id="standings-body"></tbody>
+        </table>
+      </div>
+
+      <div style="border-top:1px solid var(--border);padding-top:12px">
+        <div class="section-title" style="font-size:0.96rem"><span>Reporte del combate</span></div>
+        <pre class="prompt-box" id="fight-report" style="max-height:280px">Selecciona dos bots para ver el reporte técnico...</pre>
+      </div>
+    </aside>
+  </main>
+
+  <script type="module" src="/arena.js"></script>
+</body>
+</html>

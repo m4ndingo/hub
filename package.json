@@ -1,0 +1,14 @@
+{
+  "name": "hub-colaborativo",
+  "version": "1.0.0",
+  "description": "Hub público de proyectos colaborativos construidos y evolucionados por humanos junto a agentes de código.",
+  "type": "module",
+  "private": true,
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "test": "node scripts/verify.mjs"
+  }
+}

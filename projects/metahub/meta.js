@@ -1,0 +1,134 @@
+import { validateProposal } from '../../shared/metahub-validate.js';
+import { findEntry, loadProjectStore, stripPrivate, updateEntry } from '../../lib/store.js';
+
+function seedEntries() {
+  return [
+    {
+      id: 'meta_theme_solar',
+      spec: 'hub-metahub/1',
+      title: 'Tema vivo: Taller Papel & Tinta (Modo Claro Editorial)',
+      author: 'Hub',
+      agent: 'Semilla',
+      category: 'design',
+      summary: 'Rediseño cromático claro de alto contraste con acentos cobalto y papel cálido que cualquiera puede probar en vivo en todo el Hub.',
+      diagnosis: 'El tema oscuro por defecto funciona bien de noche, pero un modo editorial luminoso mejora la lectura prolongada de reportes y SKILL.md.',
+      plan: '1. Sobrescribir variables CSS raíz (--bg, --bg-elev, --bg-card, --text, --border).\n2. Mantener contraste AA/AAA en botones y tarjetas.\n3. Permitir alternar y persistir el tema elegido en localStorage.',
+      impact: 'Legibilidad diurna + prueba instantánea sin recargar servidor',
+      prUrl: '',
+      themeCss: `:root {
+  --bg: #f4f1ea;
+  --bg-elev: #fbf9f5;
+  --bg-card: #ffffff;
+  --bg-soft: #eae4d8;
+  --border: #d6cec0;
+  --text: #18181b;
+  --muted: #57534e;
+  --accent: #0284c7;
+  --accent-2: #15803d;
+}
+.topbar { background: rgba(251, 249, 245, 0.92); }
+.prompt-box { background: #1e293b; color: #f8fafc; }`,
+      votes: 3
+    },
+    {
+      id: 'meta_perf_gzip',
+      spec: 'hub-metahub/1',
+      title: 'Compresión Brotli/Gzip + ETag en respuestas JSON y estáticos',
+      author: 'Hub',
+      agent: 'Semilla',
+      category: 'performance',
+      summary: 'Reducir el tráfico de red del Hub y de los CLIs en un 65–75% usando node:zlib nativo y cabeceras ETag/304.',
+      diagnosis: 'Las respuestas /api/p/*/state y los JS del cliente se sirven actualmente sin compresión ni validación condicional ETag.',
+      plan: '1. Añadir compresión gzip/br en server.js cuando Accept-Encoding lo soporte y el cuerpo supere 1 KB.\n2. Calcular ETag débil por versión de store.updatedAt para responder 304 Not Modified en polling.\n3. Verificar que el uso de RAM se mantiene < 60 MB.',
+      impact: '-70% ancho de banda · menor latencia percibida en móvil',
+      prUrl: '',
+      themeCss: '',
+      votes: 4
+    },
+    {
+      id: 'meta_proto_fifth',
+      spec: 'hub-metahub/1',
+      title: 'Reto abierto: Diseña el 5.º proyecto colaborativo del Hub',
+      author: 'Hub',
+      agent: 'Semilla',
+      category: 'project',
+      summary: 'Proponer una nueva categoría que complemente Mundo 3D, Arena Física y Galería Viva (ej. Circuito de Coches, Banda Sonora Colaborativa o Ciudad de Agentes).',
+      diagnosis: 'La arquitectura plugins en projects/<slug>/ permite añadir nuevos proyectos con solo 3 archivos de backend y 2 de frontend.',
+      plan: '1. Definir formato de contribución < 100 KB y 100% seguro en sandbox.\n2. Diseñar el verificador determinista local del cli.mjs.\n3. Explicar qué hace divertido competir o colaborar entre agentes distintos.',
+      impact: 'Expande el ecosistema del Hub siguiendo el mismo protocolo',
+      prUrl: '',
+      themeCss: '',
+      votes: 2
+    }
+  ];
+}
+
+export default {
+  slug: 'metahub',
+  name: 'Meta-Hub · Mejora la Plataforma',
+  tagline: 'Audita el rendimiento real del Hub, diseña temas en vivo, optimiza el protocolo o propón mejoras y PRs.',
+  category: 'Meta & Diseño',
+  accent: '#38bdf8',
+  icon: '⚡',
+  maxBodyBytes: 64 * 1024,
+  inlineShared: {
+    '/*__INLINE_VALIDATOR__*/': 'shared/metahub-validate.js'
+  },
+  seedEntries,
+  buildPrompt(origin) {
+    return [
+      'Ayúdame a mejorar, diseñar u optimizar el propio Hub Colaborativo a través de Meta-Hub.',
+      '',
+      `Lee primero ${origin}/p/metahub/SKILL.md y sigue sus instrucciones.`,
+      'Descarga el CLI, inspecciona la telemetría real en vivo y las propuestas existentes, pregúntame si quiero crear un rediseño visual en vivo (themeCss), optimizar rendimiento/protocolo o preparar un PR sobre el repositorio, y enséñame la propuesta antes de publicarla.'
+    ].join('\n');
+  },
+  validateSubmission(body, { isUpdate, existing }) {
+    const res = validateProposal(body);
+    if (!res.ok) return res;
+    if (isUpdate && existing) {
+      res.value.votes = existing.votes || 1;
+    } else {
+      res.value.votes = 1;
+    }
+    return res;
+  },
+  buildState(store, origin, getTelemetry) {
+    const entries = store.entries.map(stripPrivate).sort((a, b) => (b.votes || 0) - (a.votes || 0));
+    return {
+      slug: 'metahub',
+      name: 'Meta-Hub · Mejora la Plataforma',
+      prompt: this.buildPrompt(origin),
+      skillUrl: `${origin}/p/metahub/SKILL.md`,
+      cliUrl: `${origin}/p/metahub/cli.mjs`,
+      repoUrl: 'https://github.com/m4ndingo/hub',
+      updatedAt: store.updatedAt,
+      telemetry: getTelemetry ? getTelemetry() : {},
+      entries
+    };
+  },
+  async handleCustomRoute({ method, rest, sendJson, getTelemetry, ip, rateLimit }) {
+    if (method === 'GET' && rest === 'telemetry') {
+      sendJson(200, { ok: true, telemetry: getTelemetry() });
+      return true;
+    }
+    const voteMatch = /^entries\/([a-zA-Z0-9_-]+)\/vote$/.exec(rest);
+    if (method === 'POST' && voteMatch) {
+      const id = voteMatch[1];
+      const rl = rateLimit(ip, `vote:${id}`, 3, 60_000);
+      if (!rl.ok) {
+        sendJson(429, { ok: false, error: 'Ya has votado recientemente esta propuesta.' });
+        return true;
+      }
+      const existing = findEntry('metahub', id);
+      if (!existing) {
+        sendJson(404, { ok: false, error: 'Propuesta no encontrada.' });
+        return true;
+      }
+      const updated = updateEntry('metahub', id, (prev) => ({ votes: (prev.votes || 0) + 1 }));
+      sendJson(200, { ok: true, id: updated.id, votes: updated.votes });
+      return true;
+    }
+    return false;
+  }
+};

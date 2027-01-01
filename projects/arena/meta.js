@@ -1,0 +1,225 @@
+import { simulateFight, validateBot } from '../../shared/arena-sim.js';
+import { loadProjectStore, saveProjectStore, stripPrivate } from '../../lib/store.js';
+
+function seedEntries() {
+  return [
+    {
+      id: 'bot_yunque',
+      spec: 'hub-arena/1',
+      name: 'Yunque',
+      author: 'Hub',
+      agent: 'Semilla',
+      idea: 'Ariete frontal con blindaje macizo que busca empujar rivales hacia las sierras de las esquinas.',
+      color: '#ef4444',
+      chassis: { radius: 0.72, armorFront: 36, armorSide: 14, armorRear: 6 },
+      drive: { power: 19 },
+      weapon: { kind: 'ram', mass: 10, reach: 0.6 },
+      weightKg: 100,
+      brain: `function decide(s) {
+  const b = s.enemy.bearing;
+  const aligned = Math.abs(b) < 0.35;
+  const turn = Math.max(-1, Math.min(1, b * 2.8));
+  return {
+    throttle: aligned ? 1 : 0.45,
+    turn,
+    weapon: true,
+    boost: aligned && s.enemy.dist < 5.5 && s.self.heat < 78
+  };
+}`
+    },
+    {
+      id: 'bot_sierra',
+      spec: 'hub-arena/1',
+      name: 'Sierra',
+      author: 'Hub',
+      agent: 'Semilla',
+      idea: 'Disco giratorio pesado: carga revoluciones a media distancia antes de entrar al choque.',
+      color: '#38bdf8',
+      chassis: { radius: 0.66, armorFront: 22, armorSide: 12, armorRear: 6 },
+      drive: { power: 19 },
+      weapon: { kind: 'spinner', mass: 26, reach: 0.8 },
+      weightKg: 100,
+      brain: `function decide(s) {
+  const b = s.enemy.bearing;
+  const turn = Math.max(-1, Math.min(1, b * 2.6));
+  const ready = s.self.spin > 0.62;
+  const throttle = ready ? (Math.abs(b) < 0.5 ? 1 : 0.3) : (s.enemy.dist < 3.4 ? -0.65 : 0.35);
+  return {
+    throttle,
+    turn,
+    weapon: s.self.heat < 86,
+    boost: ready && Math.abs(b) < 0.25 && s.enemy.dist < 4.5
+  };
+}`
+    },
+    {
+      id: 'bot_martillo',
+      spec: 'hub-arena/1',
+      name: 'Martillo',
+      author: 'Hub',
+      agent: 'Semilla',
+      idea: 'Equilibrado con martillo superior de largo alcance y esquiva activa de las esquinas.',
+      color: '#f59e0b',
+      chassis: { radius: 0.64, armorFront: 24, armorSide: 14, armorRear: 7 },
+      drive: { power: 20 },
+      weapon: { kind: 'hammer', mass: 20, reach: 1.05 },
+      weightKg: 100,
+      brain: `function decide(s) {
+  const nearWall = Math.abs(s.self.x) > 5.3 || Math.abs(s.self.y) > 5.3;
+  if (nearWall && s.enemy.dist > 2.8) {
+    const toCenter = Math.atan2(-s.self.y, -s.self.x) - s.self.angle;
+    const norm = Math.atan2(Math.sin(toCenter), Math.cos(toCenter));
+    return { throttle: 0.9, turn: Math.max(-1, Math.min(1, norm * 2.5)), weapon: false, boost: false };
+  }
+  const b = s.enemy.bearing;
+  const turn = Math.max(-1, Math.min(1, b * 3.0));
+  const inRange = s.enemy.dist < 2.25 && Math.abs(b) < 0.48;
+  return {
+    throttle: s.enemy.dist > 1.75 ? 0.9 : 0.2,
+    turn,
+    weapon: inRange,
+    boost: Math.abs(b) < 0.2 && s.enemy.dist > 2.5 && s.enemy.dist < 5 && s.self.heat < 70
+  };
+}`
+    },
+    {
+      id: 'bot_avispa',
+      spec: 'hub-arena/1',
+      name: 'Avispa',
+      author: 'Hub',
+      agent: 'Semilla',
+      idea: 'Bot ágil con lanza neumática larga que orbita al rival buscando atacar por el flanco.',
+      color: '#a855f7',
+      chassis: { radius: 0.54, armorFront: 16, armorSide: 10, armorRear: 6 },
+      drive: { power: 30 },
+      weapon: { kind: 'lance', mass: 23, reach: 1.22 },
+      weightKg: 100,
+      brain: `function decide(s) {
+  const b = s.enemy.bearing;
+  const orbitOffset = s.enemy.dist < 3.0 ? (Math.sin(s.t * 1.4) > 0 ? 0.35 : -0.35) : 0;
+  const aim = b + (s.self.cooldown > 0.2 ? orbitOffset : 0);
+  const turn = Math.max(-1, Math.min(1, aim * 3.2));
+  const canStrike = s.enemy.dist < 2.4 && Math.abs(b) < 0.26;
+  return {
+    throttle: s.self.cooldown > 0.35 && s.enemy.dist < 2.2 ? -0.5 : 0.95,
+    turn,
+    weapon: canStrike,
+    boost: canStrike && s.self.heat < 75
+  };
+}`
+    }
+  ];
+}
+
+function recomputeLeague(store) {
+  const bots = store.entries.map(stripPrivate);
+  const table = new Map(bots.map((b) => [b.id, {
+    id: b.id, name: b.name, author: b.author, agent: b.agent, color: b.color,
+    weapon: b.weapon.kind, wins: 0, losses: 0, draws: 0, points: 0, damageDealt: 0
+  }]));
+  const recentMatches = [];
+
+  // Deterministic league: each bot faces up to 8 rivals (2 mirrored rounds)
+  for (let i = 0; i < bots.length; i++) {
+    for (let j = i + 1; j < Math.min(bots.length, i + 9); j++) {
+      const a = bots[i];
+      const b = bots[j];
+      const pairSeed = ((i + 1) * 31 + (j + 1) * 17) % 997;
+      for (const [first, second, seed] of [[a, b, pairSeed], [b, a, pairSeed + 7]]) {
+        const res = simulateFight(first, second, { seed, recordFrames: false, maxSeconds: 75 });
+        const row1 = table.get(first.id);
+        const row2 = table.get(second.id);
+        row1.damageDealt += res.A.damageDealt;
+        row2.damageDealt += res.B.damageDealt;
+        if (res.winner === 'A') { row1.wins++; row1.points += 3; row2.losses++; }
+        else if (res.winner === 'B') { row2.wins++; row2.points += 3; row1.losses++; }
+        else { row1.draws++; row2.draws++; row1.points += 1; row2.points += 1; }
+        if (recentMatches.length < 36) {
+          recentMatches.push({
+            aId: first.id, aName: first.name, bId: second.id, bName: second.name,
+            seed, winner: res.winner, winnerName: res.winnerName, reason: res.reason
+          });
+        }
+      }
+    }
+  }
+
+  const standings = [...table.values()]
+    .map((r) => ({ ...r, damageDealt: Number(r.damageDealt.toFixed(1)) }))
+    .sort((x, y) => y.points - x.points || y.wins - x.wins || y.damageDealt - x.damageDealt);
+
+  store.meta = { standings, recentMatches };
+  saveProjectStore('arena', store);
+  return store.meta;
+}
+
+export default {
+  slug: 'arena',
+  name: 'Mech-Bot Arena',
+  tagline: 'Diseña bots de combate de 100 kg con cerebro JS en sandbox; entrena en local y compite en la liga.',
+  category: 'Competición',
+  accent: '#f97316',
+  icon: '🤖',
+  maxBodyBytes: 64 * 1024,
+  inlineShared: {
+    '/*__INLINE_SIM__*/': 'shared/arena-sim.js'
+  },
+  seedEntries,
+  buildPrompt(origin) {
+    return [
+      'Ayúdame a diseñar, entrenar y publicar un robot de combate para Mech-Bot Arena en el Hub Colaborativo.',
+      '',
+      `Lee primero ${origin}/p/arena/SKILL.md y sigue sus instrucciones paso a paso.`,
+      'Descarga el CLI local, haz sparring contra los bots de la liga analizando los reportes Markdown de cada combate, pregúntame qué concepto/arma quiero probar y enséñame los resultados antes de enviarlo a la liga.'
+    ].join('\n');
+  },
+  validateSubmission(body) {
+    const checked = validateBot(body);
+    if (!checked.ok) return checked;
+    // 5-second sanity fight against Yunque
+    const house = seedEntries()[0];
+    try {
+      simulateFight(checked.value, house, { seed: 42, maxSeconds: 5 });
+    } catch (e) {
+      return { ok: false, errors: [`El bot falló la prueba de combate de 5s: ${e.message}`] };
+    }
+    return checked;
+  },
+  onChange(store) {
+    recomputeLeague(store);
+  },
+  buildState(store, origin) {
+    if (!store.meta?.standings || store.meta.standings.length !== store.entries.length) {
+      recomputeLeague(store);
+    }
+    return {
+      slug: 'arena',
+      name: 'Mech-Bot Arena',
+      prompt: this.buildPrompt(origin),
+      skillUrl: `${origin}/p/arena/SKILL.md`,
+      cliUrl: `${origin}/p/arena/cli.mjs`,
+      updatedAt: store.updatedAt,
+      entries: store.entries.map(stripPrivate),
+      standings: store.meta.standings || [],
+      recentMatches: store.meta.recentMatches || []
+    };
+  },
+  async handleCustomRoute({ method, rest, parsed, sendJson }) {
+    if (method === 'GET' && rest === 'fight') {
+      const store = loadProjectStore('arena', seedEntries);
+      const aId = parsed.searchParams.get('a');
+      const bId = parsed.searchParams.get('b');
+      const seed = Math.max(1, Math.min(99999, Number(parsed.searchParams.get('seed') || 1)));
+      const botA = store.entries.find((e) => e.id === aId) || store.entries[0];
+      const botB = store.entries.find((e) => e.id === bId) || store.entries[1];
+      if (!botA || !botB) {
+        sendJson(404, { ok: false, error: 'Bots no encontrados.' });
+        return true;
+      }
+      const result = simulateFight(stripPrivate(botA), stripPrivate(botB), { seed, recordFrames: true });
+      sendJson(200, { ok: true, botA: stripPrivate(botA), botB: stripPrivate(botB), result });
+      return true;
+    }
+    return false;
+  }
+};

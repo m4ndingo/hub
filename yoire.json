@@ -1,0 +1,6 @@
+{
+  "subdominio": "hub",
+  "privado": false,
+  "memoria": "512m",
+  "cpu": "1"
+}

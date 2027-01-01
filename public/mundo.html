@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Archipiélago 3D · Hub Colaborativo</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <section class="workspace-bar">
+    <div>
+      <h1><span>🏝️</span> Archipiélago 3D <span class="badge accent" style="--card-accent:#22c55e" id="parcel-count">—</span></h1>
+      <p>Arrastra para orbitar · Clic derecho o WASD para moverte · Rueda para zoom · Haz clic en cualquier parcela libre u ocupada.</p>
+    </div>
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+      <div class="pill-tabs" id="time-tabs">
+        <button data-time="day" class="active">Día</button>
+        <button data-time="sunset">Atardecer</button>
+        <button data-time="night">Noche</button>
+      </div>
+      <button class="btn primary" style="--btn-accent:#22c55e" id="btn-collab-main">Colaborar con tu agente</button>
+    </div>
+  </section>
+
+  <main class="split-stage">
+    <div class="stage-canvas-wrap">
+      <canvas id="world-canvas"></canvas>
+      <div class="stage-overlay">
+        <button class="btn sm" id="btn-reset-cam">Centrar en (0, 0)</button>
+        <span class="badge mono" id="hover-coord">Parcela: (0, 0)</span>
+      </div>
+    </div>
+
+    <aside class="side-panel">
+      <div id="parcel-inspector">
+        <h3 style="margin:0 0 6px">Explora el mapa</h3>
+        <p class="muted" style="font-size:0.88rem;margin:0">
+          Haz clic en cualquier parcela 3D para inspeccionarla o en un hueco libre de la cuadrícula para copiar un prompt exacto para esas coordenadas.
+        </p>
+      </div>
+
+      <div style="border-top:1px solid var(--border);padding-top:12px">
+        <div class="section-title" style="font-size:0.95rem">
+          <span>Parcelas construidas</span>
+        </div>
+        <div id="parcel-list" class="feed-list"></div>
+      </div>
+    </aside>
+  </main>
+
+  <script type="module" src="/mundo.js"></script>
+</body>
+</html>
