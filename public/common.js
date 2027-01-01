@@ -51,8 +51,7 @@ export async function copyText(text, label = t('toast_copied')) {
   }
 }
 
-export function applySavedMetaTheme() {
-  const css = localStorage.getItem('hub_live_theme_css');
+function injectThemeCss(css) {
   let style = document.getElementById('hub-live-theme');
   if (!css) {
     if (style) style.remove();
@@ -64,6 +63,46 @@ export function applySavedMetaTheme() {
     document.head.appendChild(style);
   }
   style.textContent = css;
+}
+
+export function getThemePreference() {
+  const mode = localStorage.getItem('hub_live_theme_mode');
+  if (mode === 'custom' || mode === 'original') return mode;
+  // Backwards-compatibility for users who had saved a theme before mode existed
+  if (localStorage.getItem('hub_live_theme_css')) return 'custom';
+  return 'default';
+}
+
+export function applySavedMetaTheme() {
+  const mode = getThemePreference();
+  if (mode === 'original') {
+    injectThemeCss('');
+    return;
+  }
+  if (mode === 'custom') {
+    injectThemeCss(localStorage.getItem('hub_live_theme_css') || '');
+    return;
+  }
+  // Follow global Hub default theme: apply cached immediately to avoid flicker, then sync from /api/theme
+  injectThemeCss(localStorage.getItem('hub_global_theme_css') || '');
+  fetch('/api/theme')
+    .then((r) => (r.ok ? r.json() : null))
+    .then((data) => {
+      if (!data) return;
+      const css = data.css || '';
+      const id = data.id || '';
+      try {
+        if (css) {
+          localStorage.setItem('hub_global_theme_css', css);
+          localStorage.setItem('hub_global_theme_id', id);
+        } else {
+          localStorage.removeItem('hub_global_theme_css');
+          localStorage.removeItem('hub_global_theme_id');
+        }
+      } catch {}
+      if (getThemePreference() === 'default') injectThemeCss(css);
+    })
+    .catch(() => {});
 }
 
 export function getAdminKey() {

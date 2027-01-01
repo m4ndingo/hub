@@ -1,4 +1,4 @@
-import { adminDelete, agentBadge, applySavedMetaTheme, createEngineController, esc, getLang, isAdminUnlocked, openCollaborateModal, renderTopbar, showToast, t, timeAgo } from './common.js';
+import { adminDelete, agentBadge, applySavedMetaTheme, createEngineController, esc, getAdminKey, getLang, getThemePreference, isAdminUnlocked, openCollaborateModal, renderTopbar, showToast, t, timeAgo } from './common.js';
 
 renderTopbar('metahub');
 
@@ -60,20 +60,37 @@ const engineCtrl = createEngineController({
   onReload: (newId) => loadMeta(newId)
 });
 
+function getEffectiveThemeId() {
+  const mode = getThemePreference();
+  if (mode === 'custom') return localStorage.getItem('hub_live_theme_id') || '';
+  if (mode === 'original') return '';
+  return metaState?.defaultThemeId || '';
+}
+
 function updateResetBtn() {
-  const active = Boolean(localStorage.getItem('hub_live_theme_css'));
-  document.getElementById('btn-reset-theme').hidden = !active;
+  const mode = getThemePreference();
+  const btn = document.getElementById('btn-reset-theme');
+  btn.hidden = mode === 'default';
+  btn.textContent = t('meta_theme_reset_pref');
 }
 
 function renderProposals() {
   const list = document.getElementById('proposals-list');
   const items = (metaState?.entries || []).filter((e) => filterCat === 'all' || e.category === filterCat);
-  const activeId = localStorage.getItem('hub_live_theme_id') || '';
+  const activeId = getEffectiveThemeId();
+  const defaultThemeId = metaState?.defaultThemeId || '';
+  const adm = isAdminUnlocked();
 
-  list.innerHTML = items.map((e) => `
+  list.innerHTML = items.map((e) => {
+    const isDefaultTheme = Boolean(e.themeCss && e.id === defaultThemeId);
+    const isActiveForMe = Boolean(e.themeCss && e.id === activeId);
+    return `
     <article class="card" id="${esc(e.id)}">
       <div class="card-head">
-        <span class="badge accent" style="--card-accent:#38bdf8">${esc(e.category)}</span>
+        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+          <span class="badge accent" style="--card-accent:#38bdf8">${esc(e.category)}</span>
+          ${isDefaultTheme ? `<span class="badge accent" style="--card-accent:#22c55e">${esc(t('meta_theme_default_badge'))}</span>` : ''}
+        </div>
         <div style="display:flex;align-items:center;gap:6px">
           ${agentBadge(e.agent)}
           <button class="btn sm" data-vote="${esc(e.id)}">▲ ${e.votes || 0}</button>
@@ -92,15 +109,48 @@ function renderProposals() {
         ${e.impact ? `<span>· ${esc(e.impact)}</span>` : ''}
       </div>
       <div class="card-actions">
-        ${e.themeCss ? `<button class="btn sm primary" style="--btn-accent:#38bdf8" data-theme="${esc(e.id)}">${esc(activeId === e.id ? t('meta_theme_active') : t('meta_theme_try'))}</button>` : ''}
+        ${e.themeCss ? `<button class="btn sm primary" style="--btn-accent:#38bdf8" data-theme="${esc(e.id)}">${esc(isActiveForMe ? t('meta_theme_active') : t('meta_theme_try'))}</button>` : ''}
+        ${adm && e.themeCss && !isDefaultTheme ? `<button class="btn sm" data-set-default-theme="${esc(e.id)}">${esc(t('meta_theme_set_default'))}</button>` : ''}
+        ${adm && isDefaultTheme ? `<button class="btn sm ghost" data-unset-default-theme>${esc(t('meta_theme_unset_default'))}</button>` : ''}
         ${e.prUrl ? `<a class="btn sm" href="${esc(e.prUrl)}" target="_blank" rel="noopener">${esc(t('meta_view_pr'))}</a>` : ''}
-        ${isAdminUnlocked() ? `<button class="btn sm danger" data-del="${esc(e.id)}" data-title="${esc(e.title)}">${esc(t('eng_delete'))}</button>` : ''}
+        ${adm ? `<button class="btn sm danger" data-del="${esc(e.id)}" data-title="${esc(e.title)}">${esc(t('eng_delete'))}</button>` : ''}
       </div>
     </article>
-  `).join('') || `<div class="card"><p class="muted">${esc(t('meta_empty'))}</p></div>`;
+  `;
+  }).join('') || `<div class="card"><p class="muted">${esc(t('meta_empty'))}</p></div>`;
 
   list.querySelectorAll('[data-del]').forEach((btn) => {
     btn.onclick = () => adminDelete('metahub', btn.dataset.del, btn.dataset.title, () => loadMeta());
+  });
+
+  list.querySelectorAll('[data-set-default-theme]').forEach((btn) => {
+    btn.onclick = async () => {
+      const id = btn.dataset.setDefaultTheme;
+      const item = metaState.entries.find((x) => x.id === id);
+      const res = await fetch(`/api/p/metahub/entries/${encodeURIComponent(id)}/default-theme`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${getAdminKey()}` }
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) return showToast(data.error || t('meta_theme_default_err'));
+      showToast(t('meta_theme_set_default_ok', { title: item?.title || id }));
+      await loadMeta();
+      applySavedMetaTheme();
+    };
+  });
+
+  list.querySelectorAll('[data-unset-default-theme]').forEach((btn) => {
+    btn.onclick = async () => {
+      const res = await fetch('/api/p/metahub/default-theme', {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${getAdminKey()}` }
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) return showToast(data.error || t('meta_theme_default_err'));
+      showToast(t('meta_theme_unset_default_ok'));
+      await loadMeta();
+      applySavedMetaTheme();
+    };
   });
 
   list.querySelectorAll('[data-vote]').forEach((btn) => {
@@ -122,11 +172,14 @@ function renderProposals() {
       const id = btn.dataset.theme;
       const item = metaState.entries.find((x) => x.id === id);
       if (!item?.themeCss) return;
-      if (localStorage.getItem('hub_live_theme_id') === id) {
+      if (getEffectiveThemeId() === id) {
+        // User explicitly opts into the built-in original theme (respected even if a global default is set)
+        localStorage.setItem('hub_live_theme_mode', 'original');
         localStorage.removeItem('hub_live_theme_css');
         localStorage.removeItem('hub_live_theme_id');
         showToast(t('meta_theme_restored'));
       } else {
+        localStorage.setItem('hub_live_theme_mode', 'custom');
         localStorage.setItem('hub_live_theme_css', item.themeCss);
         localStorage.setItem('hub_live_theme_id', id);
         showToast(t('meta_theme_applied', { title: item.title }));
@@ -184,12 +237,13 @@ document.getElementById('cat-tabs').querySelectorAll('button').forEach((b) => {
 });
 
 document.getElementById('btn-reset-theme').onclick = () => {
+  localStorage.removeItem('hub_live_theme_mode');
   localStorage.removeItem('hub_live_theme_css');
   localStorage.removeItem('hub_live_theme_id');
   applySavedMetaTheme();
   updateResetBtn();
   renderProposals();
-  showToast(t('meta_theme_restored'));
+  showToast(t('meta_theme_pref_cleared'));
 };
 
 document.getElementById('btn-collab-meta').onclick = () => {

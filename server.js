@@ -201,6 +201,12 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { ok: true, uptimeSec: Math.round((Date.now() - STARTED_AT) / 1000) });
     }
 
+    if (method === 'GET' && pathname === '/api/theme') {
+      const mh = PROJECT_MAP.get('metahub');
+      const theme = typeof mh?.getDefaultTheme === 'function' ? mh.getDefaultTheme() : { id: null, title: '', css: '' };
+      return sendJson(res, 200, { ok: true, ...theme });
+    }
+
     if (method === 'GET' && pathname === '/api/admin/check') {
       const rl = rateLimit(getClientIp(req), 'admin-check', 20, 60_000);
       if (!rl.ok) return sendJson(res, 429, { ok: false, error: 'Demasiados intentos.' });

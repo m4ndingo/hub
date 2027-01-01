@@ -269,13 +269,34 @@ try {
   assert.ok(hubEs.projects.every((p) => p.enginePrompt.includes('Ayúdame')), 'lang=es debe devolver prompts en español');
   console.log('6. CLI, telemetría, votos, motores de Meta-Hub e i18n EN/ES verificados');
 
-  // Test ADMIN_KEY check endpoint
+  // Test ADMIN_KEY check endpoint + global default theme
   const admNo = await (await fetch(`${ORIGIN}/api/admin/check`)).json();
   assert.equal(admNo.configured, true);
   assert.equal(admNo.ok, false);
   const admOk = await (await fetch(`${ORIGIN}/api/admin/check`, { headers: { Authorization: 'Bearer secret-admin-test' } })).json();
   assert.equal(admOk.ok, true);
-  console.log('7. Endpoint de verificación ADMIN_KEY comprobado');
+  const th0 = await (await fetch(`${ORIGIN}/api/theme`)).json();
+  assert.equal(th0.id, null);
+  const thNoAuth = await fetch(`${ORIGIN}/api/p/metahub/entries/meta_theme_solar/default-theme`, { method: 'POST' });
+  assert.equal(thNoAuth.status, 401);
+  const thNoCss = await fetch(`${ORIGIN}/api/p/metahub/entries/meta_perf_gzip/default-theme`, {
+    method: 'POST', headers: { Authorization: 'Bearer secret-admin-test' }
+  });
+  assert.equal(thNoCss.status, 400);
+  const thSet = await fetch(`${ORIGIN}/api/p/metahub/entries/meta_theme_solar/default-theme`, {
+    method: 'POST', headers: { Authorization: 'Bearer secret-admin-test' }
+  });
+  assert.equal(thSet.status, 200);
+  const th1 = await (await fetch(`${ORIGIN}/api/theme`)).json();
+  assert.equal(th1.id, 'meta_theme_solar');
+  assert.ok(th1.css.includes('--bg:'));
+  const thReset = await fetch(`${ORIGIN}/api/p/metahub/default-theme`, {
+    method: 'DELETE', headers: { Authorization: 'Bearer secret-admin-test' }
+  });
+  assert.equal(thReset.status, 200);
+  const th2 = await (await fetch(`${ORIGIN}/api/theme`)).json();
+  assert.equal(th2.id, null);
+  console.log('7. Endpoint ADMIN_KEY y tema global predeterminado comprobados');
 
   console.log('\nTODOS LOS TESTS PASARON CORRECTAMENTE.');
 } finally {

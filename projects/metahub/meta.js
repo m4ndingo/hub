@@ -4,7 +4,8 @@ import { fileURLToPath } from 'node:url';
 import { validateProposal } from '../../shared/metahub-validate.js';
 import { validateProjectEngine } from '../../shared/engine-validate.js';
 import { createEngineRegistry } from '../../lib/engines.js';
-import { findEntry, stripPrivate, updateEntry } from '../../lib/store.js';
+import { findEntry, loadProjectStore, saveProjectStore, stripPrivate, updateEntry } from '../../lib/store.js';
+import { isAdminRequest } from '../../lib/security.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_ENGINE_ID = 'meng_base_v1';
@@ -123,6 +124,23 @@ export default {
   listEnginesSummary() {
     return engineReg.listEnginesSummary();
   },
+  getDefaultTheme() {
+    const store = loadProjectStore('metahub', seedEntries);
+    const id = store.meta?.defaultThemeId || null;
+    if (!id) return { id: null, title: '', css: '' };
+    const entry = store.entries.find((e) => e.id === id && e.themeCss);
+    if (!entry) return { id: null, title: '', css: '' };
+    return { id: entry.id, title: entry.title, css: entry.themeCss };
+  },
+  onChange(store) {
+    if (store.meta?.defaultThemeId) {
+      const stillValid = store.entries.some((e) => e.id === store.meta.defaultThemeId && e.themeCss);
+      if (!stillValid) {
+        store.meta.defaultThemeId = null;
+        saveProjectStore('metahub', store);
+      }
+    }
+  },
   seedEntries,
   buildPrompt(origin, _unused = null, lang = 'en') {
     if (lang === 'es') {
@@ -172,6 +190,9 @@ export default {
   buildState(store, origin, getTelemetry, lang = 'en') {
     const entries = store.entries.map(stripPrivate).sort((a, b) => (b.votes || 0) - (a.votes || 0));
     const { defaultEngineId, engines } = engineReg.listEnginesSummary();
+    const defaultThemeId = store.meta?.defaultThemeId && store.entries.some((e) => e.id === store.meta.defaultThemeId && e.themeCss)
+      ? store.meta.defaultThemeId
+      : null;
     return {
       slug: 'metahub',
       name: (lang === 'es' && this.i18n?.es?.name) || this.name,
@@ -183,15 +204,51 @@ export default {
       repoUrl: 'https://github.com/m4ndingo/hub',
       updatedAt: store.updatedAt,
       defaultEngineId,
+      defaultThemeId,
       engines,
       telemetry: getTelemetry ? getTelemetry() : {},
       entries
     };
   },
   async handleCustomRoute(ctx) {
-    const { method, rest, sendJson, getTelemetry, ip, rateLimit } = ctx;
+    const { req, method, rest, sendJson, getTelemetry, ip, rateLimit } = ctx;
     if (method === 'GET' && rest === 'telemetry') {
       sendJson(200, { ok: true, telemetry: getTelemetry() });
+      return true;
+    }
+    if (method === 'DELETE' && rest === 'default-theme') {
+      if (!isAdminRequest(req)) {
+        sendJson(401, { ok: false, error: 'Admin key required to change the default theme.' });
+        return true;
+      }
+      const store = loadProjectStore('metahub', seedEntries);
+      store.meta = store.meta || {};
+      store.meta.defaultThemeId = null;
+      saveProjectStore('metahub', store);
+      sendJson(200, { ok: true, defaultThemeId: null });
+      return true;
+    }
+    const defThemeMatch = /^entries\/([a-zA-Z0-9_-]+)\/default-theme$/.exec(rest);
+    if (method === 'POST' && defThemeMatch) {
+      if (!isAdminRequest(req)) {
+        sendJson(401, { ok: false, error: 'Admin key required to change the default theme.' });
+        return true;
+      }
+      const id = defThemeMatch[1];
+      const store = loadProjectStore('metahub', seedEntries);
+      const existing = store.entries.find((e) => e.id === id);
+      if (!existing) {
+        sendJson(404, { ok: false, error: 'Proposal not found.' });
+        return true;
+      }
+      if (!existing.themeCss) {
+        sendJson(400, { ok: false, error: 'This proposal does not include themeCss.' });
+        return true;
+      }
+      store.meta = store.meta || {};
+      store.meta.defaultThemeId = id;
+      saveProjectStore('metahub', store);
+      sendJson(200, { ok: true, defaultThemeId: id });
       return true;
     }
     const voteMatch = /^entries\/([a-zA-Z0-9_-]+)\/vote$/.exec(rest);
