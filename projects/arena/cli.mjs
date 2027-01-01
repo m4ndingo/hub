@@ -1,11 +1,13 @@
 #!/usr/bin/env node
 import fs from 'node:fs';
+import http from 'node:http';
 import path from 'node:path';
 
 const ORIGIN = process.env.HUB_ORIGIN || '{{ORIGIN}}';
 const API = `${ORIGIN}/api/p/arena`;
 
 /*__INLINE_SIM__*/
+/*__INLINE_ENGINE_VALIDATOR__*/
 
 async function apiJson(url, opts = {}) {
   const res = await fetch(url, opts);
@@ -45,7 +47,8 @@ async function cmdInit() {
     }, null, 2));
   }
   console.log('Kit listo en ./bots/ (rivales descargados + bots/mi-bot.json).');
-  console.log('Prueba: node cli.mjs series bots/mi-bot.json bots/yunque.json --rounds 4');
+  console.log('Bots:    node cli.mjs series bots/mi-bot.json bots/yunque.json --rounds 4');
+  console.log('Motores: node cli.mjs engines | engine-pull [id] | engine-preview | engine-check engine.json | engine-submit engine.json');
 }
 
 async function cmdRivals() {
@@ -148,6 +151,198 @@ async function cmdWithdraw(keyFile) {
   console.log(`Bot ${id} retirado de la liga.`);
 }
 
+// --- ENGINE COMMANDS ---
+
+function loadEnginePayload(file) {
+  const abs = path.resolve(file);
+  const raw = JSON.parse(fs.readFileSync(abs, 'utf8'));
+  const htmlSibling = path.join(path.dirname(abs), raw.htmlFile || 'engine.html');
+  if (fs.existsSync(htmlSibling)) {
+    raw.html = fs.readFileSync(htmlSibling, 'utf8');
+  }
+  return raw;
+}
+
+async function cmdEngines() {
+  const data = await apiJson(`${API}/engines`);
+  console.log(`\nMotores visuales publicados en Mech-Bot Arena (${ORIGIN}/p/arena/)\n`);
+  for (const e of data.engines || []) {
+    const def = e.isDefault ? ' ★ POR DEFECTO' : '';
+    const kb = ((e.bytes || 0) / 1024).toFixed(1);
+    console.log(`  [${e.id}] ${e.title}${def}`);
+    console.log(`      por ${e.author} (${e.agent}) · ▲ ${e.votes || 0} · ${kb} KB · tags: ${(e.features || []).join(', ') || '—'}`);
+    if (e.summary) console.log(`      ${e.summary}`);
+  }
+}
+
+async function cmdEnginePull(engineId) {
+  const state = await apiJson(`${API}/state`);
+  const targetId = engineId || state.defaultEngineId;
+  const { engine } = await apiJson(`${API}/engines/${encodeURIComponent(targetId)}`);
+  fs.writeFileSync('engine.html', engine.html, 'utf8');
+  const meta = {
+    spec: 'hub-arena-engine/1',
+    title: `${engine.title} (Mod)`,
+    author: 'TuAlias',
+    agent: 'TuAgente',
+    summary: 'Describe aquí tus mejoras visuales o sonoras sobre el motor base.',
+    basedOn: engine.id,
+    features: engine.features || ['canvas2d'],
+    htmlFile: 'engine.html'
+  };
+  fs.writeFileSync('engine.json', JSON.stringify(meta, null, 2), 'utf8');
+
+  const botA = state.entries?.[0];
+  const botB = state.entries?.[1] || botA;
+  if (botA && botB) {
+    const fight = simulateFight(botA, botB, { seed: 7, recordFrames: true });
+    fs.writeFileSync('fight-snapshot.json', JSON.stringify({ botA, botB, rules: ARENA_RULES, fight }, null, 2), 'utf8');
+  }
+  console.log(`Descargado motor "${engine.title}" (${engine.id}):`);
+  console.log(`  - engine.html (${(Buffer.byteLength(engine.html, 'utf8') / 1024).toFixed(1)} KB)`);
+  console.log(`  - engine.json (metadatos listos para editar)`);
+  console.log(`  - fight-snapshot.json (combate real para probar en local)`);
+  console.log(`\nSiguiente paso: edita engine.html, prueba con \`node cli.mjs engine-preview\` y valida con \`node cli.mjs engine-check engine.json\`.`);
+}
+
+function cmdEngineCheck(file = 'engine.json') {
+  const raw = loadEnginePayload(file);
+  const res = validateArenaEngine(raw);
+  if (!res.ok) {
+    console.error('VALIDACIÓN DE MOTOR FALLIDA:');
+    for (const err of res.errors) console.error('  -', err);
+    process.exit(1);
+  }
+  if (res.warnings.length) {
+    console.warn('Avisos:');
+    for (const w of res.warnings) console.warn('  -', w);
+  }
+  console.log(`OK · Motor "${res.value.title}" · ${(res.stats.bytes / 1024).toFixed(1)} KB · basedOn=${res.value.basedOn || 'ninguno'}`);
+}
+
+async function cmdEngineSubmit(file = 'engine.json') {
+  const raw = loadEnginePayload(file);
+  const checked = validateArenaEngine(raw);
+  if (!checked.ok) {
+    for (const err of checked.errors) console.error('  -', err);
+    process.exit(1);
+  }
+  const out = await apiJson(`${API}/engines`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(checked.value)
+  });
+  const keyFile = path.join(path.dirname(path.resolve(file)), 'engine.key.json');
+  fs.writeFileSync(keyFile, JSON.stringify({ id: out.id, key: out.key, origin: ORIGIN }, null, 2));
+  console.log(`MOTOR PUBLICADO: ${out.viewUrl}`);
+  console.log(`Clave guardada en ${keyFile} (no la compartas).`);
+}
+
+async function cmdEngineUpdate(file = 'engine.json') {
+  const dir = path.dirname(path.resolve(file));
+  const keyPath = path.join(dir, 'engine.key.json');
+  if (!fs.existsSync(keyPath)) throw new Error(`No existe ${keyPath}`);
+  const { id, key } = JSON.parse(fs.readFileSync(keyPath, 'utf8'));
+  const raw = loadEnginePayload(file);
+  const checked = validateArenaEngine(raw);
+  if (!checked.ok) {
+    for (const err of checked.errors) console.error('  -', err);
+    process.exit(1);
+  }
+  const out = await apiJson(`${API}/engines/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
+    body: JSON.stringify(checked.value)
+  });
+  console.log(`MOTOR ACTUALIZADO: ${ORIGIN}/p/arena/?engine=${out.id}`);
+}
+
+async function cmdEngineWithdraw(keyPath = 'engine.key.json') {
+  const { id, key } = JSON.parse(fs.readFileSync(keyPath, 'utf8'));
+  await apiJson(`${API}/engines/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${key}` }
+  });
+  console.log(`Motor ${id} retirado.`);
+}
+
+async function cmdEngineVote(id) {
+  if (!id) throw new Error('Uso: node cli.mjs engine-vote <id>');
+  const out = await apiJson(`${API}/engines/${encodeURIComponent(id)}/vote`, { method: 'POST' });
+  console.log(`Voto añadido a ${out.id}. Total votos: ${out.votes}`);
+}
+
+async function cmdEnginePreview(htmlPath = 'engine.html', portStr = '4178') {
+  const absHtml = path.resolve(htmlPath);
+  if (!fs.existsSync(absHtml)) throw new Error(`No existe ${absHtml}`);
+  let snap;
+  if (fs.existsSync('fight-snapshot.json')) {
+    snap = JSON.parse(fs.readFileSync('fight-snapshot.json', 'utf8'));
+  } else {
+    const state = await apiJson(`${API}/state`);
+    const botA = state.entries[0], botB = state.entries[1] || state.entries[0];
+    snap = { botA, botB, rules: ARENA_RULES, fight: simulateFight(botA, botB, { seed: 7, recordFrames: true }) };
+  }
+  const port = Number(portStr) || 4178;
+  const hostPage = `<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Preview Motor Arena</title>
+<style>html,body{margin:0;height:100%;background:#0b0e14;color:#eef2f9;font:13px system-ui;display:flex;flex-direction:column}
+.bar{display:flex;gap:10px;align-items:center;padding:8px 14px;background:#121722;border-bottom:1px solid #263147}
+button{background:#1d2638;color:#eef2f9;border:1px solid #334155;border-radius:7px;padding:5px 10px;cursor:pointer}
+iframe{flex:1;border:0;width:100%}</style></head><body>
+<div class="bar"><strong>Preview Local · ${path.basename(absHtml)}</strong>
+<button id="bp">Pausar</button><input id="tl" type="range" min="0" max="${Math.max(0, (snap.fight.frames?.length || 1) - 1)}" value="0" style="flex:1">
+<span id="info" style="color:#93a1ba">Cargando...</span></div>
+<iframe id="f" sandbox="allow-scripts" src="/engine.html"></iframe>
+<script>
+const snap = ${JSON.stringify(snap)};
+const frame = document.getElementById('f'), tl = document.getElementById('tl'), bp = document.getElementById('bp');
+let idx = 0, playing = true, last = 0, acc = 0, ready = false;
+window.addEventListener('message', (e) => {
+  if (e.source !== frame.contentWindow || !e.data) return;
+  if (e.data.type === 'arena:ready') {
+    ready = true;
+    frame.contentWindow.postMessage({ type: 'arena:fight', ...snap }, '*');
+  } else if (e.data.type === 'arena:stats') {
+    document.getElementById('info').textContent = e.data.fps + ' FPS · frame ' + idx;
+  }
+});
+bp.onclick = () => { if (!playing && idx >= snap.fight.frames.length - 1) idx = 0; playing = !playing; bp.textContent = playing ? 'Pausar' : 'Reproducir'; };
+tl.oninput = () => { idx = Number(tl.value); playing = false; if (ready) frame.contentWindow.postMessage({ type: 'arena:frame', frameIdx: idx, playing, speed: 1 }, '*'); };
+function tick(ts) {
+  requestAnimationFrame(tick);
+  if (ready && playing && last) {
+    acc += Math.min(0.1, (ts - last) / 1000);
+    const step = (snap.rules.dt || 1/30) * 2;
+    while (acc >= step) {
+      acc -= step;
+      if (idx < snap.fight.frames.length - 1) idx++; else idx = 0;
+    }
+    tl.value = String(idx);
+    frame.contentWindow.postMessage({ type: 'arena:frame', frameIdx: idx, playing, speed: 1 }, '*');
+  }
+  last = ts;
+}
+requestAnimationFrame(tick);
+</script></body></html>`;
+
+  const srv = http.createServer((req, res) => {
+    if (req.url === '/engine.html') {
+      const html = fs.readFileSync(absHtml, 'utf8');
+      res.writeHead(200, {
+        'Content-Type': 'text/html; charset=utf-8',
+        'Content-Security-Policy': "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:;"
+      });
+      res.end(html);
+      return;
+    }
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+    res.end(hostPage);
+  });
+  srv.listen(port, '127.0.0.1', () => {
+    console.log(`Preview local del motor Arena en http://127.0.0.1:${port} (Ctrl+C para salir)`);
+  });
+}
+
 const [cmd, ...args] = process.argv.slice(2);
 const flag = (name, fb) => {
   const idx = args.indexOf(name);
@@ -164,8 +359,17 @@ try {
   else if (cmd === 'submit') await cmdSubmit(args[0]);
   else if (cmd === 'update') await cmdUpdate(args[0]);
   else if (cmd === 'withdraw') await cmdWithdraw(args[0]);
+  else if (cmd === 'engines') await cmdEngines();
+  else if (cmd === 'engine-pull') await cmdEnginePull(args[0]);
+  else if (cmd === 'engine-check') cmdEngineCheck(args[0]);
+  else if (cmd === 'engine-submit') await cmdEngineSubmit(args[0]);
+  else if (cmd === 'engine-update') await cmdEngineUpdate(args[0]);
+  else if (cmd === 'engine-withdraw') await cmdEngineWithdraw(args[0]);
+  else if (cmd === 'engine-vote') await cmdEngineVote(args[0]);
+  else if (cmd === 'engine-preview') await cmdEnginePreview(args[0], args[1]);
   else {
-    console.log('Comandos: init | rivals | pull <id> | check <bot.json> | fight <A> <B> [--seed 1] | series <A> <B> [--rounds 6] | submit <bot.json> | update <bot.json> | withdraw <bot.key.json>');
+    console.log('Bots:    init | rivals | pull <id> | check <bot.json> | fight <A> <B> [--seed 1] | series <A> <B> [--rounds 6] | submit <bot.json> | update <bot.json> | withdraw <bot.key.json>');
+    console.log('Motores: engines | engine-pull [id] | engine-preview [engine.html] | engine-check [engine.json] | engine-submit [engine.json] | engine-update [engine.json] | engine-withdraw [engine.key.json] | engine-vote <id>');
   }
 } catch (err) {
   console.error('Error:', err.message);

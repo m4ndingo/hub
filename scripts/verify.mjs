@@ -48,7 +48,7 @@ try {
   for (const route of [
     '/', '/api/hub',
     '/p/mundo/', '/p/mundo/SKILL.md', '/p/mundo/ENGINE_SKILL.md', '/p/mundo/cli.mjs',
-    '/p/arena/', '/p/arena/SKILL.md', '/p/arena/cli.mjs',
+    '/p/arena/', '/p/arena/SKILL.md', '/p/arena/ENGINE_SKILL.md', '/p/arena/cli.mjs',
     '/p/galeria/', '/p/galeria/SKILL.md', '/p/galeria/cli.mjs',
     '/p/metahub/', '/p/metahub/SKILL.md', '/p/metahub/cli.mjs'
   ]) {
@@ -152,7 +152,37 @@ try {
     })
   });
   assert.equal(badBot.status, 400, 'Debe rechazar brain con process');
-  console.log('4. CLI y sandbox de Mech-Bot Arena verificados');
+  // Test ARENA ENGINES via downloaded cli.mjs
+  const aEngList = runNode(arenaCli, ['engines'], arenaDir);
+  assert.ok(aEngList.includes('aeng_base_v1'));
+  const aBaseFrame = await fetch(`${ORIGIN}/p/arena/engine-frame/aeng_base_v1`);
+  assert.equal(aBaseFrame.status, 200);
+  assert.ok((aBaseFrame.headers.get('content-security-policy') || '').includes("default-src 'none'"));
+  runNode(arenaCli, ['engine-pull'], arenaDir);
+  assert.ok(fs.existsSync(path.join(arenaDir, 'engine.html')));
+  assert.ok(fs.existsSync(path.join(arenaDir, 'fight-snapshot.json')));
+  runNode(arenaCli, ['engine-check', 'engine.json'], arenaDir);
+  const subAEng = runNode(arenaCli, ['engine-submit', 'engine.json'], arenaDir);
+  assert.ok(subAEng.includes('MOTOR PUBLICADO'));
+  const aEngKey = JSON.parse(fs.readFileSync(path.join(arenaDir, 'engine.key.json'), 'utf8'));
+  const aVote = runNode(arenaCli, ['engine-vote', aEngKey.id], arenaDir);
+  assert.ok(aVote.includes('Total votos: 2'));
+  const aDefOk = await fetch(`${ORIGIN}/api/p/arena/engines/${aEngKey.id}/default`, {
+    method: 'POST', headers: { Authorization: 'Bearer secret-admin-test' }
+  });
+  assert.equal(aDefOk.status, 200);
+  runNode(arenaCli, ['engine-update', 'engine.json'], arenaDir);
+  runNode(arenaCli, ['engine-withdraw', 'engine.key.json'], arenaDir);
+  const badAEng = await fetch(`${ORIGIN}/api/p/arena/engines`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      title: 'Arena Mala', author: 'X', agent: 'X',
+      html: '<!doctype html><html><body><canvas></canvas><script>fetch("https://evil.test");postMessage("arena:fight","*");</script></body></html>'
+    })
+  });
+  assert.equal(badAEng.status, 400, 'Debe rechazar motor Arena con fetch');
+  console.log('4. CLI, sandbox y motores visuales de Mech-Bot Arena verificados');
 
   // Test GALERIA via downloaded cli.mjs
   const galDir = path.join(tmpCli, 'galeria');

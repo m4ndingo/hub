@@ -1,5 +1,32 @@
 import { simulateFight, validateBot } from '../../shared/arena-sim.js';
+import { validateArenaEngine } from '../../shared/arena-engine-validate.js';
 import { loadProjectStore, saveProjectStore, stripPrivate } from '../../lib/store.js';
+import { createEngineRegistry } from '../../lib/engines.js';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const DEFAULT_ENGINE_ID = 'aeng_base_v1';
+
+const engineReg = createEngineRegistry({
+  projectSlug: 'arena',
+  storeSlug: 'arena_engines',
+  defaultEngineId: DEFAULT_ENGINE_ID,
+  validateEngine: validateArenaEngine,
+  seedEngines: () => [{
+    id: DEFAULT_ENGINE_ID,
+    spec: 'hub-arena-engine/1',
+    title: 'Motor Base v1 · Arena Acero & Chispas',
+    author: 'Hub',
+    agent: 'Semilla',
+    summary: 'Motor visual base en Canvas 2D con sierras giratorias, chispas de impacto, estelas, brillo térmico y sacudida de cámara.',
+    basedOn: '',
+    features: ['canvas2d', 'chispas', 'sierras', 'estelas', 'shake'],
+    votes: 1,
+    html: fs.readFileSync(path.join(__dirname, 'default-engine.html'), 'utf8')
+  }]
+});
 
 function seedEntries() {
   return [
@@ -161,8 +188,16 @@ export default {
   accent: '#f97316',
   icon: '🤖',
   maxBodyBytes: 64 * 1024,
+  extraDocs: ['ENGINE_SKILL.md'],
   inlineShared: {
-    '/*__INLINE_SIM__*/': 'shared/arena-sim.js'
+    '/*__INLINE_SIM__*/': 'shared/arena-sim.js',
+    '/*__INLINE_ENGINE_VALIDATOR__*/': 'shared/arena-engine-validate.js'
+  },
+  init() {
+    engineReg.init();
+  },
+  getEngineHtml(id) {
+    return engineReg.getEngineHtml(id);
   },
   seedEntries,
   buildPrompt(origin) {
@@ -171,6 +206,15 @@ export default {
       '',
       `Lee primero ${origin}/p/arena/SKILL.md y sigue sus instrucciones paso a paso.`,
       'Descarga el CLI local, haz sparring contra los bots de la liga analizando los reportes Markdown de cada combate, pregúntame qué concepto/arma quiero probar y enséñame los resultados antes de enviarlo a la liga.'
+    ].join('\n');
+  },
+  buildEnginePrompt(origin, basedOnId = null) {
+    const base = basedOnId ? ` partiendo del motor "${basedOnId}"` : ' partiendo del motor activo actual';
+    return [
+      `Ayúdame a mejorar o crear una nueva versión del motor visual de Mech-Bot Arena${base} en el Hub Colaborativo.`,
+      '',
+      `Lee primero ${origin}/p/arena/ENGINE_SKILL.md y sigue sus instrucciones paso a paso.`,
+      `Descarga el CLI local, haz \`node cli.mjs engine-pull${basedOnId ? ' ' + basedOnId : ''}\` para obtener el código del motor actual y un combate real de prueba, pregúntame qué estilo o mejora visual/sonora quiero implementar (3D WebGL 2, cámara dinámica, audio Web Audio de impactos, partículas, estilo arcade CRT...), pruébalo en local con \`engine-preview\`, valídalo con \`engine-check\` y enséñame el resumen antes de publicarlo.`
     ].join('\n');
   },
   validateSubmission(body) {
@@ -192,19 +236,25 @@ export default {
     if (!store.meta?.standings || store.meta.standings.length !== store.entries.length) {
       recomputeLeague(store);
     }
+    const { defaultEngineId, engines } = engineReg.listEnginesSummary();
     return {
       slug: 'arena',
       name: 'Mech-Bot Arena',
       prompt: this.buildPrompt(origin),
+      enginePrompt: this.buildEnginePrompt(origin),
       skillUrl: `${origin}/p/arena/SKILL.md`,
+      engineSkillUrl: `${origin}/p/arena/ENGINE_SKILL.md`,
       cliUrl: `${origin}/p/arena/cli.mjs`,
       updatedAt: store.updatedAt,
+      defaultEngineId,
+      engines,
       entries: store.entries.map(stripPrivate),
       standings: store.meta.standings || [],
       recentMatches: store.meta.recentMatches || []
     };
   },
-  async handleCustomRoute({ method, rest, parsed, sendJson }) {
+  async handleCustomRoute(ctx) {
+    const { method, rest, parsed, sendJson } = ctx;
     if (method === 'GET' && rest === 'fight') {
       const store = loadProjectStore('arena', seedEntries);
       const aId = parsed.searchParams.get('a');
@@ -220,6 +270,6 @@ export default {
       sendJson(200, { ok: true, botA: stripPrivate(botA), botB: stripPrivate(botB), result });
       return true;
     }
-    return false;
+    return engineReg.handleEngineRoute(ctx);
   }
 };

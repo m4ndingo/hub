@@ -1,0 +1,335 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Motor Base v1 · Mech-Bot Arena</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #070a10; }
+  canvas { display: block; width: 100%; height: 100%; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+(() => {
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d');
+
+  let botA = null, botB = null, fight = null;
+  let rules = { arenaHalf: 7.0, dt: 1 / 30 };
+  let frameIdx = 0, prevFrameIdx = -1;
+  let playing = true, speed = 1;
+  let sparks = [];
+  let trailsA = [], trailsB = [];
+  let shake = 0;
+
+  function spawnSparks(x, y, color, count = 14) {
+    for (let i = 0; i < count; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const spd = 1.5 + Math.random() * 6.5;
+      sparks.push({
+        x, y, vx: Math.cos(a) * spd, vy: Math.sin(a) * spd,
+        life: 1, decay: 0.04 + Math.random() * 0.04,
+        col: i % 3 === 0 ? '#fef08a' : (color || '#fb923c')
+      });
+    }
+    if (sparks.length > 180) sparks.splice(0, sparks.length - 180);
+  }
+
+  function drawCornerSaw(px, py, r, rot) {
+    ctx.save();
+    ctx.translate(px, py);
+    ctx.fillStyle = 'rgba(244, 63, 94, 0.16)';
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 1.15, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.rotate(rot);
+    ctx.fillStyle = '#e11d48';
+    ctx.strokeStyle = '#fda4af';
+    ctx.lineWidth = 1.5;
+    const teeth = 10;
+    ctx.beginPath();
+    for (let i = 0; i < teeth * 2; i++) {
+      const a = (i / (teeth * 2)) * Math.PI * 2;
+      const rad = i % 2 === 0 ? r * 0.78 : r * 0.52;
+      const tx = Math.cos(a) * rad, ty = Math.sin(a) * rad;
+      i === 0 ? ctx.moveTo(tx, ty) : ctx.lineTo(tx, ty);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#1e293b';
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 0.24, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawTrail(pts, color, scale, cx, cy) {
+    if (pts.length < 2) return;
+    ctx.save();
+    ctx.lineCap = 'round';
+    for (let i = 1; i < pts.length; i++) {
+      const alpha = (i / pts.length) * 0.28;
+      ctx.strokeStyle = color || '#38bdf8';
+      ctx.globalAlpha = alpha;
+      ctx.lineWidth = 3 + (i / pts.length) * 4;
+      ctx.beginPath();
+      ctx.moveTo(cx + pts[i - 1][0] * scale, cy + pts[i - 1][1] * scale);
+      ctx.lineTo(cx + pts[i][0] * scale, cy + pts[i][1] * scale);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function drawBot(x, y, angle, bot, hp, heat, spin, flash, scale, cx, cy, nowMs) {
+    const px = cx + x * scale;
+    const py = cy + y * scale;
+    const r = (bot.chassis?.radius || 0.65) * scale;
+
+    ctx.save();
+    ctx.translate(px, py);
+    ctx.rotate(angle);
+
+    // Drop shadow
+    ctx.fillStyle = 'rgba(0,0,0,0.48)';
+    ctx.beginPath();
+    ctx.arc(4, 6, r * 1.04, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Weapon
+    const wp = bot.weapon || { kind: 'ram' };
+    if (wp.kind === 'spinner') {
+      ctx.save();
+      ctx.translate(r * 0.85, 0);
+      ctx.rotate(nowMs * 0.028 * (0.2 + spin));
+      ctx.strokeStyle = spin > 0.5 ? '#fde047' : '#cbd5e1';
+      ctx.lineWidth = 4.5;
+      for (let i = 0; i < 4; i++) {
+        ctx.rotate(Math.PI / 2);
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(r * 0.78, 0);
+        ctx.stroke();
+      }
+      ctx.fillStyle = '#f8fafc';
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 0.22, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    } else if (wp.kind === 'ram') {
+      ctx.fillStyle = '#e2e8f0';
+      ctx.beginPath();
+      ctx.moveTo(r * 0.62, -r * 0.88);
+      ctx.lineTo(r * 1.30, 0);
+      ctx.lineTo(r * 0.62, r * 0.88);
+      ctx.closePath();
+      ctx.fill();
+    } else if (wp.kind === 'hammer') {
+      const ext = flash ? r * 1.50 : r * 0.85;
+      ctx.strokeStyle = '#94a3b8';
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(ext, 0);
+      ctx.stroke();
+      ctx.fillStyle = flash ? '#fef08a' : '#e2e8f0';
+      ctx.fillRect(ext - 6, -11, 13, 22);
+    } else if (wp.kind === 'lance') {
+      const ext = flash ? r * 1.95 : r * 1.15;
+      ctx.strokeStyle = flash ? '#fef08a' : '#e2e8f0';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(r * 0.3, 0);
+      ctx.lineTo(ext, 0);
+      ctx.stroke();
+    }
+
+    // Metallic body gradient
+    const grad = ctx.createRadialGradient(-r * 0.3, -r * 0.3, r * 0.1, 0, 0, r);
+    grad.addColorStop(0, '#ffffff55');
+    grad.addColorStop(0.35, bot.color || '#f97316');
+    grad.addColorStop(1, '#090d16');
+    ctx.fillStyle = bot.color || '#f97316';
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Front armor plate arc
+    ctx.strokeStyle = '#f8fafc';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 0.96, -0.75, 0.75);
+    ctx.stroke();
+
+    // Heat glow
+    if (heat > 65) {
+      ctx.strokeStyle = `rgba(251, 113, 133, ${Math.min(0.9, (heat - 65) / 35)})`;
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.arc(0, 0, r + 4, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // Hit flash ring
+    if (flash) {
+      ctx.strokeStyle = '#fde047';
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 1.28, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // Label + HP bar
+    ctx.fillStyle = '#e2e8f0';
+    ctx.font = '600 12px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(bot.name, px, py - r - 12);
+    ctx.fillStyle = '#1e293b';
+    ctx.fillRect(px - 28, py - r - 8, 56, 5);
+    ctx.fillStyle = hp > 40 ? '#22c55e' : hp > 18 ? '#f59e0b' : '#f43f5e';
+    ctx.fillRect(px - 28, py - r - 8, 56 * Math.max(0, hp) / 100, 5);
+  }
+
+  window.addEventListener('message', (e) => {
+    const msg = e.data;
+    if (!msg || typeof msg !== 'object') return;
+    if (msg.type === 'arena:fight') {
+      botA = msg.botA;
+      botB = msg.botB;
+      fight = msg.fight;
+      if (msg.rules) rules = msg.rules;
+      frameIdx = 0;
+      prevFrameIdx = -1;
+      sparks = [];
+      trailsA = [];
+      trailsB = [];
+      shake = 0;
+    } else if (msg.type === 'arena:frame') {
+      if (Number.isInteger(msg.frameIdx)) frameIdx = msg.frameIdx;
+      if (typeof msg.playing === 'boolean') playing = msg.playing;
+      if (Number.isFinite(msg.speed)) speed = msg.speed;
+    }
+  });
+
+  let frames = 0, lastStatsMs = performance.now();
+
+  function render(nowMs) {
+    requestAnimationFrame(render);
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const cw = Math.max(1, canvas.clientWidth);
+    const ch = Math.max(1, canvas.clientHeight);
+    const w = Math.floor(cw * dpr), h = Math.floor(ch * dpr);
+    if (canvas.width !== w || canvas.height !== h) {
+      canvas.width = w; canvas.height = h;
+    }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.fillStyle = '#070a10';
+    ctx.fillRect(0, 0, cw, ch);
+
+    const half = rules.arenaHalf || 7.0;
+    const size = Math.min(cw - 44, ch - 44);
+    const scale = size / (half * 2);
+    const sx = shake > 0.1 ? (Math.random() - 0.5) * shake : 0;
+    const sy = shake > 0.1 ? (Math.random() - 0.5) * shake : 0;
+    shake *= 0.86;
+    const cx = cw / 2 + sx;
+    const cy = ch / 2 + sy;
+    const left = cx - size / 2;
+    const top = cy - size / 2;
+
+    // Arena steel floor
+    const floorGrad = ctx.createRadialGradient(cx, cy, size * 0.05, cx, cy, size * 0.72);
+    floorGrad.addColorStop(0, '#182032');
+    floorGrad.addColorStop(1, '#0e131e');
+    ctx.fillStyle = floorGrad;
+    ctx.fillRect(left, top, size, size);
+
+    // Grid
+    ctx.strokeStyle = 'rgba(148,163,184,0.11)';
+    ctx.lineWidth = 1;
+    for (let i = -6; i <= 6; i++) {
+      const p = i * scale;
+      ctx.beginPath(); ctx.moveTo(cx + p, top); ctx.lineTo(cx + p, top + size); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(left, cy + p); ctx.lineTo(left + size, cy + p); ctx.stroke();
+    }
+
+    // Center ring
+    ctx.strokeStyle = 'rgba(249, 115, 22, 0.22)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 2.2 * scale, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Corner hazard zones + spinning saws
+    const hz = 1.65 * scale;
+    const sawR = hz * 0.56;
+    const rot = nowMs * 0.008;
+    drawCornerSaw(left + hz * 0.45, top + hz * 0.45, sawR, rot);
+    drawCornerSaw(left + size - hz * 0.45, top + hz * 0.45, sawR, -rot);
+    drawCornerSaw(left + hz * 0.45, top + size - hz * 0.45, sawR, -rot);
+    drawCornerSaw(left + size - hz * 0.45, top + size - hz * 0.45, sawR, rot);
+
+    // Outer steel wall
+    ctx.strokeStyle = '#334155';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(left, top, size, size);
+
+    if (fight?.frames?.length && botA && botB) {
+      const idx = Math.max(0, Math.min(frameIdx, fight.frames.length - 1));
+      const f = fight.frames[idx];
+      const [, ax, ay, aa, ahp, aheat, aspin, aflash, bx, by, ba, bhp, bheat, bspin, bflash] = f;
+
+      if (idx !== prevFrameIdx) {
+        if (idx < prevFrameIdx) { trailsA = []; trailsB = []; sparks = []; }
+        prevFrameIdx = idx;
+        trailsA.push([ax, ay]); if (trailsA.length > 18) trailsA.shift();
+        trailsB.push([bx, by]); if (trailsB.length > 18) trailsB.shift();
+        if (aflash) { spawnSparks(ax, ay, botA.color, 14); shake = Math.min(10, shake + 4.5); }
+        if (bflash) { spawnSparks(bx, by, botB.color, 14); shake = Math.min(10, shake + 4.5); }
+      }
+
+      drawTrail(trailsA, botA.color, scale, cx, cy);
+      drawTrail(trailsB, botB.color, scale, cx, cy);
+      drawBot(ax, ay, aa, botA, ahp, aheat, aspin, aflash, scale, cx, cy, nowMs);
+      drawBot(bx, by, ba, botB, bhp, bheat, bspin, bflash, scale, cx, cy, nowMs);
+    }
+
+    // Sparks
+    for (let i = sparks.length - 1; i >= 0; i--) {
+      const s = sparks[i];
+      s.x += s.vx * 0.025;
+      s.y += s.vy * 0.025;
+      s.vx *= 0.94;
+      s.vy *= 0.94;
+      s.life -= s.decay;
+      if (s.life <= 0) { sparks.splice(i, 1); continue; }
+      ctx.fillStyle = s.col;
+      ctx.globalAlpha = Math.max(0, s.life);
+      ctx.fillRect(cx + s.x * scale - 2, cy + s.y * scale - 2, 4, 4);
+    }
+    ctx.globalAlpha = 1;
+
+    frames++;
+    if (nowMs - lastStatsMs >= 700) {
+      const fps = Math.round((frames * 1000) / (nowMs - lastStatsMs));
+      frames = 0;
+      lastStatsMs = nowMs;
+      window.parent.postMessage({ type: 'arena:stats', fps }, '*');
+    }
+  }
+
+  window.parent.postMessage({ type: 'arena:ready' }, '*');
+  requestAnimationFrame(render);
+})();
+</script>
+</body>
+</html>

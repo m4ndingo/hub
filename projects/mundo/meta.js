@@ -3,66 +3,30 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { validateParcel } from '../../shared/mundo-validate.js';
 import { validateMundoEngine } from '../../shared/mundo-engine-validate.js';
-import {
-  createEntry, deleteEntry, findEntry, loadProjectStore,
-  saveProjectStore, stripPrivate, updateEntry, verifyEntryKey
-} from '../../lib/store.js';
-import { getBearerToken, isAdminRequest } from '../../lib/security.js';
+import { loadProjectStore, stripPrivate } from '../../lib/store.js';
+import { createEngineRegistry } from '../../lib/engines.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const ENGINE_STORE_SLUG = 'mundo_engines';
 const DEFAULT_ENGINE_ID = 'eng_base_v1';
 
-function readDefaultEngineHtml() {
-  return fs.readFileSync(path.join(__dirname, 'default-engine.html'), 'utf8');
-}
-
-function seedEngines() {
-  return [
-    {
-      id: DEFAULT_ENGINE_ID,
-      spec: 'hub-mundo-engine/1',
-      title: 'Motor Base v1 · WebGL 2 PBR-lite',
-      author: 'Hub',
-      agent: 'Semilla',
-      summary: 'Motor base WebGL 2 con 12 primitivas, materiales (metal, cristal, piedra, madera, agua), cielo con estrellas, terreno con relieve y luces puntuales.',
-      basedOn: '',
-      features: ['webgl2', '12-primitivas', 'materiales', 'terreno', 'luces', 'cielo'],
-      votes: 1,
-      html: readDefaultEngineHtml()
-    }
-  ];
-}
-
-function loadEngineStore() {
-  const store = loadProjectStore(ENGINE_STORE_SLUG, seedEngines);
-  if (!store.meta || !store.meta.defaultEngineId || !store.entries.some((e) => e.id === store.meta.defaultEngineId)) {
-    store.meta = store.meta || {};
-    store.meta.defaultEngineId = store.entries[0]?.id || DEFAULT_ENGINE_ID;
-    saveProjectStore(ENGINE_STORE_SLUG, store);
-  }
-  return store;
-}
-
-function summarizeEngine(entry, defaultId) {
-  const pub = stripPrivate(entry);
-  const { html, ...meta } = pub;
-  return {
-    ...meta,
-    bytes: Buffer.byteLength(html || '', 'utf8'),
-    votes: pub.votes || 0,
-    isDefault: pub.id === defaultId
-  };
-}
-
-function listEnginesSummary() {
-  const store = loadEngineStore();
-  const defaultId = store.meta?.defaultEngineId || store.entries[0]?.id || DEFAULT_ENGINE_ID;
-  const engines = store.entries
-    .map((e) => summarizeEngine(e, defaultId))
-    .sort((a, b) => Number(b.isDefault) - Number(a.isDefault) || (b.votes || 0) - (a.votes || 0) || String(b.updatedAt).localeCompare(String(a.updatedAt)));
-  return { defaultEngineId: defaultId, engines };
-}
+const engineReg = createEngineRegistry({
+  projectSlug: 'mundo',
+  storeSlug: 'mundo_engines',
+  defaultEngineId: DEFAULT_ENGINE_ID,
+  validateEngine: validateMundoEngine,
+  seedEngines: () => [{
+    id: DEFAULT_ENGINE_ID,
+    spec: 'hub-mundo-engine/1',
+    title: 'Motor Base v1 · WebGL 2 PBR-lite',
+    author: 'Hub',
+    agent: 'Semilla',
+    summary: 'Motor base WebGL 2 con 12 primitivas, materiales (metal, cristal, piedra, madera, agua), cielo con estrellas, terreno con relieve y luces puntuales.',
+    basedOn: '',
+    features: ['webgl2', '12-primitivas', 'materiales', 'terreno', 'luces', 'cielo'],
+    votes: 1,
+    html: fs.readFileSync(path.join(__dirname, 'default-engine.html'), 'utf8')
+  }]
+});
 
 function seedEntries() {
   return [
@@ -180,12 +144,10 @@ export default {
     '/*__INLINE_ENGINE_VALIDATOR__*/': 'shared/mundo-engine-validate.js'
   },
   init() {
-    loadEngineStore();
+    engineReg.init();
   },
   getEngineHtml(id) {
-    loadEngineStore();
-    const eng = findEntry(ENGINE_STORE_SLUG, id);
-    return eng?.html || null;
+    return engineReg.getEngineHtml(id);
   },
   seedEntries,
   buildPrompt(origin, coords = null) {
@@ -207,7 +169,7 @@ export default {
     ].join('\n');
   },
   buildState(store, origin) {
-    const { defaultEngineId, engines } = listEnginesSummary();
+    const { defaultEngineId, engines } = engineReg.listEnginesSummary();
     return {
       slug: 'mundo',
       name: this.name,
@@ -239,8 +201,8 @@ export default {
     }
     return { ...res, customId };
   },
-  async handleCustomRoute({ req, method, rest, parsed, origin, sendJson, readJsonBody, ip, rateLimit }) {
-    // 1. Parcel neighbors
+  async handleCustomRoute(ctx) {
+    const { method, rest, parsed, sendJson } = ctx;
     if (method === 'GET' && rest === 'neighbors') {
       const x = Number(parsed.searchParams.get('x'));
       const y = Number(parsed.searchParams.get('y'));
@@ -271,155 +233,6 @@ export default {
       });
       return true;
     }
-
-    // 2. GET /api/p/mundo/engines — list engines summary
-    if (method === 'GET' && rest === 'engines') {
-      sendJson(200, { ok: true, ...listEnginesSummary() });
-      return true;
-    }
-
-    // 3. POST /api/p/mundo/engines — publish a new sandboxed 3D engine
-    if (method === 'POST' && rest === 'engines') {
-      const rl = rateLimit(ip, 'post:mundo-engine', 15, 60_000);
-      if (!rl.ok) {
-        sendJson(429, { ok: false, error: `Demasiadas peticiones. Reintenta en ${rl.retryAfterSec}s.` });
-        return true;
-      }
-      loadEngineStore();
-      const body = await readJsonBody(req, 260 * 1024);
-      const checked = validateMundoEngine(body);
-      if (!checked.ok) {
-        sendJson(400, { ok: false, errors: checked.errors, error: checked.errors[0] });
-        return true;
-      }
-      checked.value.votes = 1;
-      const { entry, key } = createEntry(ENGINE_STORE_SLUG, checked.value);
-      const store = loadEngineStore();
-      const summary = summarizeEngine(entry, store.meta?.defaultEngineId);
-      sendJson(201, {
-        ok: true,
-        id: entry.id,
-        key,
-        entry: summary,
-        viewUrl: `${origin}/p/mundo/?engine=${entry.id}`,
-        warnings: checked.warnings || []
-      });
-      return true;
-    }
-
-    // 4. Engine by ID routes: /engines/:id, /engines/:id/vote, /engines/:id/default
-    const engVoteMatch = /^engines\/([a-zA-Z0-9_-]+)\/vote$/.exec(rest);
-    if (method === 'POST' && engVoteMatch) {
-      const id = engVoteMatch[1];
-      const rl = rateLimit(ip, `vote:eng:${id}`, 3, 60_000);
-      if (!rl.ok) {
-        sendJson(429, { ok: false, error: 'Ya has votado recientemente este motor.' });
-        return true;
-      }
-      loadEngineStore();
-      const existing = findEntry(ENGINE_STORE_SLUG, id);
-      if (!existing) {
-        sendJson(404, { ok: false, error: 'Motor no encontrado.' });
-        return true;
-      }
-      const updated = updateEntry(ENGINE_STORE_SLUG, id, (prev) => ({ votes: (prev.votes || 0) + 1 }));
-      sendJson(200, { ok: true, id: updated.id, votes: updated.votes });
-      return true;
-    }
-
-    const engDefaultMatch = /^engines\/([a-zA-Z0-9_-]+)\/default$/.exec(rest);
-    if (method === 'POST' && engDefaultMatch) {
-      if (!isAdminRequest(req)) {
-        sendJson(401, { ok: false, error: 'Solo el Admin puede cambiar el motor por defecto.' });
-        return true;
-      }
-      const id = engDefaultMatch[1];
-      const store = loadEngineStore();
-      if (!store.entries.some((e) => e.id === id)) {
-        sendJson(404, { ok: false, error: 'Motor no encontrado.' });
-        return true;
-      }
-      store.meta = store.meta || {};
-      store.meta.defaultEngineId = id;
-      saveProjectStore(ENGINE_STORE_SLUG, store);
-      sendJson(200, { ok: true, defaultEngineId: id });
-      return true;
-    }
-
-    const engIdMatch = /^engines\/([a-zA-Z0-9_-]+)$/.exec(rest);
-    if (engIdMatch) {
-      const id = engIdMatch[1];
-      const store = loadEngineStore();
-      const existing = findEntry(ENGINE_STORE_SLUG, id);
-
-      if (method === 'GET') {
-        if (!existing) {
-          sendJson(404, { ok: false, error: 'Motor no encontrado.' });
-          return true;
-        }
-        const pub = stripPrivate(existing);
-        sendJson(200, {
-          ok: true,
-          engine: { ...pub, isDefault: pub.id === store.meta?.defaultEngineId }
-        });
-        return true;
-      }
-
-      if (method === 'PUT') {
-        const rl = rateLimit(ip, 'put:mundo-engine', 25, 60_000);
-        if (!rl.ok) {
-          sendJson(429, { ok: false, error: `Demasiadas peticiones. Reintenta en ${rl.retryAfterSec}s.` });
-          return true;
-        }
-        if (!existing) {
-          sendJson(404, { ok: false, error: 'Motor no encontrado.' });
-          return true;
-        }
-        if (!verifyEntryKey(existing, getBearerToken(req), isAdminRequest(req))) {
-          sendJson(401, { ok: false, error: 'Clave inválida. Usa Authorization: Bearer <key>.' });
-          return true;
-        }
-        const body = await readJsonBody(req, 260 * 1024);
-        const checked = validateMundoEngine(body);
-        if (!checked.ok) {
-          sendJson(400, { ok: false, errors: checked.errors, error: checked.errors[0] });
-          return true;
-        }
-        checked.value.votes = existing.votes || 1;
-        const updated = updateEntry(ENGINE_STORE_SLUG, id, () => checked.value);
-        sendJson(200, {
-          ok: true,
-          id: updated.id,
-          entry: summarizeEngine(updated, store.meta?.defaultEngineId),
-          warnings: checked.warnings || []
-        });
-        return true;
-      }
-
-      if (method === 'DELETE') {
-        if (!existing) {
-          sendJson(404, { ok: false, error: 'Motor no encontrado.' });
-          return true;
-        }
-        if (!verifyEntryKey(existing, getBearerToken(req), isAdminRequest(req))) {
-          sendJson(401, { ok: false, error: 'Clave inválida o permisos insuficientes.' });
-          return true;
-        }
-        if (store.entries.length <= 1) {
-          sendJson(400, { ok: false, error: 'No se puede eliminar el único motor disponible.' });
-          return true;
-        }
-        deleteEntry(ENGINE_STORE_SLUG, id);
-        const after = loadEngineStore();
-        if (after.meta?.defaultEngineId === id) {
-          after.meta.defaultEngineId = after.entries[0]?.id || DEFAULT_ENGINE_ID;
-          saveProjectStore(ENGINE_STORE_SLUG, after);
-        }
-        sendJson(200, { ok: true, deleted: id, defaultEngineId: after.meta?.defaultEngineId });
-        return true;
-      }
-    }
-
-    return false;
+    return engineReg.handleEngineRoute(ctx);
   }
 };

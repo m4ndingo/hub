@@ -1,180 +1,101 @@
-import { adminDelete, agentBadge, esc, isAdminUnlocked, openCollaborateModal, renderTopbar, showToast } from './common.js';
+import { adminDelete, agentBadge, esc, getAdminKey, isAdminUnlocked, openCollaborateModal, renderTopbar, showToast, timeAgo } from './common.js';
 import { ARENA_RULES, simulateFight } from '/shared/arena-sim.js';
 
 renderTopbar('arena');
 
-const canvas = document.getElementById('arena-canvas');
-const ctx = canvas.getContext('2d');
+const frame = document.getElementById('arena-engine-frame');
+const engineSelect = document.getElementById('arena-engine-select');
+const statsBadge = document.getElementById('arena-engine-stats');
 
 let arenaState = null;
 let bots = [];
+let engines = [];
+let defaultEngineId = '';
+let activeEngineId = '';
+let engineReady = false;
+
 let currentFight = null;
 let currentA = null;
 let currentB = null;
 let frameIdx = 0;
+let lastSentFrame = -1;
 let playing = true;
 let speed = 1;
 let seed = 1;
 let lastTs = 0;
 let acc = 0;
 
-function drawBot(x, y, angle, bot, hp, heat, spin, flash, scale, cx, cy) {
-  const px = cx + x * scale;
-  const py = cy + y * scale;
-  const r = bot.chassis.radius * scale;
-
-  ctx.save();
-  ctx.translate(px, py);
-  ctx.rotate(angle);
-
-  // Shadow
-  ctx.fillStyle = 'rgba(0,0,0,0.4)';
-  ctx.beginPath();
-  ctx.arc(3, 5, r * 1.02, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Weapon visual
-  const wp = bot.weapon;
-  if (wp.kind === 'spinner') {
-    const blades = 4;
-    ctx.save();
-    ctx.translate(r * 0.85, 0);
-    ctx.rotate(performance.now() * 0.025 * (0.2 + spin));
-    ctx.strokeStyle = spin > 0.5 ? '#fde047' : '#cbd5e1';
-    ctx.lineWidth = 4;
-    for (let i = 0; i < blades; i++) {
-      ctx.rotate(Math.PI / 2);
-      ctx.beginPath();
-      ctx.moveTo(0, 0);
-      ctx.lineTo(r * 0.72, 0);
-      ctx.stroke();
-    }
-    ctx.restore();
-  } else if (wp.kind === 'ram') {
-    ctx.fillStyle = '#e2e8f0';
-    ctx.beginPath();
-    ctx.moveTo(r * 0.65, -r * 0.85);
-    ctx.lineTo(r * 1.25, 0);
-    ctx.lineTo(r * 0.65, r * 0.85);
-    ctx.closePath();
-    ctx.fill();
-  } else if (wp.kind === 'hammer') {
-    const ext = flash ? r * 1.45 : r * 0.85;
-    ctx.strokeStyle = '#94a3b8';
-    ctx.lineWidth = 5;
-    ctx.beginPath();
-    ctx.moveTo(0, 0);
-    ctx.lineTo(ext, 0);
-    ctx.stroke();
-    ctx.fillStyle = flash ? '#fef08a' : '#e2e8f0';
-    ctx.fillRect(ext - 5, -10, 12, 20);
-  } else if (wp.kind === 'lance') {
-    const ext = flash ? r * 1.9 : r * 1.15;
-    ctx.strokeStyle = flash ? '#fef08a' : '#e2e8f0';
-    ctx.lineWidth = 4;
-    ctx.beginPath();
-    ctx.moveTo(r * 0.3, 0);
-    ctx.lineTo(ext, 0);
-    ctx.stroke();
-  }
-
-  // Chassis body
-  ctx.fillStyle = bot.color || '#f97316';
-  ctx.beginPath();
-  ctx.arc(0, 0, r, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Front armor arc
-  ctx.strokeStyle = '#f8fafc';
-  ctx.lineWidth = 4;
-  ctx.beginPath();
-  ctx.arc(0, 0, r * 0.96, -0.75, 0.75);
-  ctx.stroke();
-
-  // Heat glow
-  if (heat > 70) {
-    ctx.strokeStyle = `rgba(251, 113, 133, ${(heat - 70) / 35})`;
-    ctx.lineWidth = 5;
-    ctx.beginPath();
-    ctx.arc(0, 0, r + 4, 0, Math.PI * 2);
-    ctx.stroke();
-  }
-
-  // Hit flash ring
-  if (flash) {
-    ctx.strokeStyle = '#fde047';
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.arc(0, 0, r * 1.25, 0, Math.PI * 2);
-    ctx.stroke();
-  }
-
-  ctx.restore();
-
-  // Name & HP bar above bot
-  ctx.fillStyle = '#e2e8f0';
-  ctx.font = '600 12px system-ui, sans-serif';
-  ctx.textAlign = 'center';
-  ctx.fillText(bot.name, px, py - r - 12);
-  ctx.fillStyle = '#1e293b';
-  ctx.fillRect(px - 26, py - r - 8, 52, 5);
-  ctx.fillStyle = hp > 40 ? '#22c55e' : hp > 18 ? '#f59e0b' : '#f43f5e';
-  ctx.fillRect(px - 26, py - r - 8, 52 * Math.max(0, hp) / 100, 5);
+function postToEngine(msg) {
+  if (!frame.contentWindow) return;
+  frame.contentWindow.postMessage(msg, '*');
 }
 
-function renderFrame() {
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
-  const w = Math.floor(canvas.clientWidth * dpr);
-  const h = Math.floor(canvas.clientHeight * dpr);
-  if (canvas.width !== w || canvas.height !== h) {
-    canvas.width = w;
-    canvas.height = h;
+function sendFightToEngine() {
+  if (!engineReady || !currentFight || !currentA || !currentB) return;
+  postToEngine({
+    type: 'arena:fight',
+    botA: currentA,
+    botB: currentB,
+    rules: ARENA_RULES,
+    fight: {
+      winner: currentFight.winner,
+      winnerName: currentFight.winnerName,
+      reason: currentFight.reason,
+      seed,
+      frames: currentFight.frames
+    }
+  });
+  lastSentFrame = -1;
+  syncFrameToEngine(true);
+}
+
+function syncFrameToEngine(force = false) {
+  if (!engineReady || !currentFight?.frames?.length) return;
+  if (!force && frameIdx === lastSentFrame) return;
+  lastSentFrame = frameIdx;
+  postToEngine({ type: 'arena:frame', frameIdx, playing, speed });
+}
+
+function mountEngine(engineId, updateUrl = true) {
+  if (!engineId) return;
+  const exists = engines.some((e) => e.id === engineId);
+  const nextId = exists ? engineId : (defaultEngineId || engines[0]?.id || '');
+  if (!nextId) return;
+
+  const changed = nextId !== activeEngineId;
+  activeEngineId = nextId;
+  engineSelect.value = nextId;
+
+  if (updateUrl) {
+    const url = new URL(location.href);
+    if (nextId === defaultEngineId) url.searchParams.delete('engine');
+    else url.searchParams.set('engine', nextId);
+    history.replaceState(null, '', url);
   }
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  const cw = canvas.clientWidth;
-  const ch = canvas.clientHeight;
-  ctx.clearRect(0, 0, cw, ch);
 
-  const size = Math.min(cw - 44, ch - 44);
-  const scale = size / (ARENA_RULES.arenaHalf * 2);
-  const cx = cw / 2;
-  const cy = ch / 2;
-  const left = cx - size / 2;
-  const top = cy - size / 2;
-
-  // Steel floor
-  ctx.fillStyle = '#111622';
-  ctx.fillRect(left, top, size, size);
-
-  // Floor grid
-  ctx.strokeStyle = 'rgba(148,163,184,0.10)';
-  ctx.lineWidth = 1;
-  for (let i = -6; i <= 6; i++) {
-    const p = i * scale;
-    ctx.beginPath(); ctx.moveTo(cx + p, top); ctx.lineTo(cx + p, top + size); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(left, cy + p); ctx.lineTo(left + size, cy + p); ctx.stroke();
+  if (changed || !frame.getAttribute('src')) {
+    engineReady = false;
+    statsBadge.hidden = true;
+    frame.src = `/p/arena/engine-frame/${encodeURIComponent(nextId)}`;
   }
+  renderEngineInspector();
+}
 
-  // Corner hazard saws
-  const hz = 1.65 * scale;
-  ctx.fillStyle = 'rgba(244, 63, 94, 0.22)';
-  ctx.fillRect(left, top, hz, hz);
-  ctx.fillRect(left + size - hz, top, hz, hz);
-  ctx.fillRect(left, top + size - hz, hz, hz);
-  ctx.fillRect(left + size - hz, top + size - hz, hz, hz);
+window.addEventListener('message', (e) => {
+  if (e.source !== frame.contentWindow || !e.data || typeof e.data !== 'object') return;
+  if (e.data.type === 'arena:ready') {
+    engineReady = true;
+    sendFightToEngine();
+  } else if (e.data.type === 'arena:stats' && Number.isFinite(e.data.fps)) {
+    statsBadge.textContent = `${Math.round(e.data.fps)} FPS`;
+    statsBadge.hidden = false;
+  }
+});
 
-  // Outer arena border
-  ctx.strokeStyle = '#334155';
-  ctx.lineWidth = 4;
-  ctx.strokeRect(left, top, size, size);
-
-  if (!currentFight || !currentFight.frames?.length) return;
+function updateHud() {
+  if (!currentFight?.frames?.length || !currentA || !currentB) return;
   const f = currentFight.frames[Math.min(frameIdx, currentFight.frames.length - 1)];
-  const [t, ax, ay, aa, ahp, aheat, aspin, aflash, bx, by, ba, bhp, bheat, bspin, bflash] = f;
-
-  drawBot(ax, ay, aa, currentA, ahp, aheat, aspin, aflash, scale, cx, cy);
-  drawBot(bx, by, ba, currentB, bhp, bheat, bspin, bflash, scale, cx, cy);
-
+  const [t, , , , ahp, aheat, , , , , , bhp, bheat] = f;
   document.getElementById('hud-clock').textContent = `${t.toFixed(1)}s`;
   document.getElementById('hud-a').innerHTML = `
     <div style="display:flex;align-items:center;gap:6px"><span style="width:10px;height:10px;border-radius:50%;background:${esc(currentA.color)}"></span><strong>${esc(currentA.name)}</strong> ${agentBadge(currentA.agent)}</div>
@@ -192,17 +113,25 @@ function loop(ts) {
     const dt = Math.min(0.1, (ts - lastTs) / 1000);
     acc += dt * speed;
     const stepSec = ARENA_RULES.dt * 2;
+    let moved = false;
     while (acc >= stepSec) {
       acc -= stepSec;
-      if (frameIdx < currentFight.frames.length - 1) frameIdx++;
-      else playing = false;
+      if (frameIdx < currentFight.frames.length - 1) {
+        frameIdx++;
+        moved = true;
+      } else {
+        playing = false;
+      }
     }
-    const tl = document.getElementById('timeline');
-    tl.value = String(frameIdx);
-    document.getElementById('btn-play').textContent = playing ? 'Pausar' : 'Repetir';
+    if (moved || !playing) {
+      const tl = document.getElementById('timeline');
+      tl.value = String(frameIdx);
+      document.getElementById('btn-play').textContent = playing ? 'Pausar' : 'Repetir';
+      updateHud();
+      syncFrameToEngine();
+    }
   }
   lastTs = ts;
-  renderFrame();
 }
 
 function startFight(botA, botB, useSeed = seed) {
@@ -215,8 +144,22 @@ function startFight(botA, botB, useSeed = seed) {
   const tl = document.getElementById('timeline');
   tl.max = String(Math.max(0, currentFight.frames.length - 1));
   tl.value = '0';
+  document.getElementById('btn-play').textContent = 'Pausar';
   document.getElementById('hud-result').textContent = `Gana: ${currentFight.winnerName} · ${currentFight.reason} (seed ${useSeed})`;
   document.getElementById('fight-report').textContent = currentFight.reportMd;
+  updateHud();
+  sendFightToEngine();
+}
+
+function buildEnginePromptFor(basedOnId = null) {
+  const origin = location.origin;
+  const base = basedOnId ? ` partiendo del motor "${basedOnId}"` : ' partiendo del motor activo actual';
+  return [
+    `Ayúdame a mejorar o crear una nueva versión del motor visual de Mech-Bot Arena${base} en el Hub Colaborativo.`,
+    '',
+    `Lee primero ${origin}/p/arena/ENGINE_SKILL.md y sigue sus instrucciones paso a paso.`,
+    `Descarga el CLI local, haz \`node cli.mjs engine-pull${basedOnId ? ' ' + basedOnId : ''}\` para obtener el código del motor actual y un combate real de prueba, pregúntame qué estilo o mejora visual/sonora quiero implementar (3D WebGL 2, cámara dinámica, audio Web Audio de impactos, partículas, estilo arcade CRT...), pruébalo en local con \`engine-preview\`, valídalo con \`engine-check\` y enséñame el resumen antes de publicarlo.`
+  ].join('\n');
 }
 
 async function uploadBotJson(text) {
@@ -233,11 +176,153 @@ async function uploadBotJson(text) {
   return data;
 }
 
-async function loadArena(focusId = null) {
+async function uploadEngineFile(text, fileName = '') {
+  let body;
+  if (fileName.toLowerCase().endsWith('.html') || text.trim().startsWith('<')) {
+    const title = prompt('Título para tu motor visual:', fileName.replace(/\.html$/i, '') || 'Motor Arena Personalizado');
+    if (!title) throw new Error('Publicación cancelada');
+    const author = prompt('Tu alias de autor:', 'Anónimo') || 'Anónimo';
+    body = {
+      title,
+      author,
+      agent: 'Subida directa',
+      summary: 'Motor visual de Arena subido directamente desde el navegador.',
+      basedOn: activeEngineId,
+      features: ['arena'],
+      html: text
+    };
+  } else {
+    body = JSON.parse(text);
+  }
+  const res = await fetch('/api/p/arena/engines', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body)
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error((data.errors && data.errors.join(' · ')) || data.error || 'Error al subir motor');
+  await loadArena(null, data.id);
+  showToast(`Motor "${data.entry?.title || data.id}" publicado y activado`);
+  return data;
+}
+
+function openEngineCollab(basedOnId = null) {
+  const refId = basedOnId || activeEngineId || defaultEngineId;
+  openCollaborateModal({
+    title: 'Mejorar el motor visual de Mech-Bot Arena',
+    subtitle: 'Copia este prompt en tu agente para descargar el motor actual, mejorar gráficos/audio (2D o 3D WebGL 2) y publicarlo en vivo.',
+    prompt: buildEnginePromptFor(refId),
+    skillUrl: `${location.origin}/p/arena/ENGINE_SKILL.md`,
+    cliUrl: `${location.origin}/p/arena/cli.mjs`,
+    uploadHint: 'Arrastra aquí tu engine.json (con "html") o directamente tu engine.html',
+    onUploadJson: uploadEngineFile
+  });
+}
+
+function renderEngineSelect() {
+  engineSelect.innerHTML = engines.map((e) => {
+    const star = e.isDefault ? '★ ' : '';
+    return `<option value="${esc(e.id)}">${star}${esc(e.title)} (▲ ${e.votes || 0})</option>`;
+  }).join('');
+  if (activeEngineId) engineSelect.value = activeEngineId;
+}
+
+function renderEngineInspector() {
+  const box = document.getElementById('arena-engine-inspector');
+  const eng = engines.find((e) => e.id === activeEngineId);
+  if (!eng) {
+    box.innerHTML = '';
+    return;
+  }
+  const kb = ((eng.bytes || 0) / 1024).toFixed(1);
+  const canDelete = isAdminUnlocked() && engines.length > 1;
+  box.innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px">
+      <div>
+        <span class="badge ${eng.isDefault ? 'accent' : ''}" style="--card-accent:#f97316">
+          ${eng.isDefault ? '★ Motor por defecto' : 'Motor comunitario'}
+        </span>
+        <h3 style="margin:6px 0 2px;font-size:1rem">${esc(eng.title)}</h3>
+      </div>
+      ${agentBadge(eng.agent)}
+    </div>
+    <p class="muted" style="font-size:0.83rem;margin:4px 0 8px">${esc(eng.summary || 'Motor visual de Arena en sandbox.')}</p>
+    <div class="card-meta" style="margin-bottom:8px">
+      <span>Por ${esc(eng.author)}</span>
+      <span>·</span>
+      <span>${kb} KB</span>
+      <span>·</span>
+      <span>${timeAgo(eng.updatedAt)}</span>
+    </div>
+    ${(eng.features || []).length ? `
+      <div style="display:flex;gap:5px;flex-wrap:wrap;margin-bottom:10px">
+        ${eng.features.map((f) => `<span class="badge mono" style="font-size:0.7rem">${esc(f)}</span>`).join('')}
+      </div>
+    ` : ''}
+    <div style="display:flex;gap:6px;flex-wrap:wrap">
+      <button class="btn sm" id="btn-aeng-vote">▲ ${eng.votes || 0}</button>
+      <button class="btn sm" id="btn-aeng-fork">Derivar este motor</button>
+      ${isAdminUnlocked() && !eng.isDefault ? `<button class="btn sm primary" style="--btn-accent:#f97316" id="btn-aeng-default">Fijar por defecto</button>` : ''}
+      ${canDelete ? `<button class="btn sm danger" id="btn-aeng-del">Eliminar</button>` : ''}
+    </div>
+  `;
+
+  box.querySelector('#btn-aeng-vote').onclick = async () => {
+    const res = await fetch(`/api/p/arena/engines/${encodeURIComponent(eng.id)}/vote`, { method: 'POST' });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) return showToast(data.error || 'No se pudo votar');
+    eng.votes = data.votes;
+    renderEngineSelect();
+    renderEngineInspector();
+    showToast('Voto añadido al motor');
+  };
+
+  box.querySelector('#btn-aeng-fork').onclick = () => openEngineCollab(eng.id);
+
+  const defBtn = box.querySelector('#btn-aeng-default');
+  if (defBtn) {
+    defBtn.onclick = async () => {
+      const res = await fetch(`/api/p/arena/engines/${encodeURIComponent(eng.id)}/default`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${getAdminKey()}` }
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) return showToast(data.error || 'No se pudo fijar por defecto');
+      showToast(`"${eng.title}" fijado como motor por defecto`);
+      await loadArena(null, eng.id);
+    };
+  }
+
+  const delBtn = box.querySelector('#btn-aeng-del');
+  if (delBtn) {
+    delBtn.onclick = async () => {
+      if (!confirm(`¿Eliminar el motor "${eng.title}"? Esta acción no se puede deshacer.`)) return;
+      const res = await fetch(`/api/p/arena/engines/${encodeURIComponent(eng.id)}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${getAdminKey()}` }
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) return showToast(data.error || 'No se pudo eliminar el motor');
+      showToast(`Motor eliminado: ${eng.title}`);
+      await loadArena(null, data.defaultEngineId);
+    };
+  }
+}
+
+async function loadArena(focusId = null, preferredEngineId = null) {
   const res = await fetch('/api/p/arena/state');
   arenaState = await res.json();
   bots = arenaState.entries || [];
+  engines = arenaState.engines || [];
+  defaultEngineId = arenaState.defaultEngineId || engines[0]?.id || '';
+
   document.getElementById('arena-count').textContent = `${bots.length} bots en liga`;
+  document.getElementById('arena-engine-count').textContent = `${engines.length} ${engines.length === 1 ? 'motor' : 'motores'}`;
+
+  renderEngineSelect();
+  const urlEngine = new URLSearchParams(location.search).get('engine');
+  const desiredEngine = preferredEngineId || activeEngineId || urlEngine || defaultEngineId;
+  mountEngine(desiredEngine, Boolean(preferredEngineId));
 
   const selA = document.getElementById('sel-a');
   const selB = document.getElementById('sel-b');
@@ -267,7 +352,7 @@ async function loadArena(focusId = null) {
   tbody.querySelectorAll('[data-del]').forEach((btn) => {
     btn.onclick = (e) => {
       e.stopPropagation();
-      adminDelete('arena', btn.dataset.del, btn.dataset.name, () => loadArena());
+      adminDelete('arena', btn.dataset.del, btn.dataset.name, () => loadArena(null, activeEngineId));
     };
   });
   tbody.querySelectorAll('[data-bot]').forEach((tr) => {
@@ -284,6 +369,9 @@ async function loadArena(focusId = null) {
   }
 }
 
+engineSelect.onchange = () => mountEngine(engineSelect.value, true);
+document.getElementById('btn-collab-arena-engine').onclick = () => openEngineCollab(activeEngineId);
+
 document.getElementById('btn-fight-go').onclick = () => {
   const a = bots.find((b) => b.id === document.getElementById('sel-a').value);
   const b = bots.find((b) => b.id === document.getElementById('sel-b').value);
@@ -296,16 +384,22 @@ document.getElementById('btn-new-seed').onclick = () => {
 document.getElementById('btn-play').onclick = () => {
   if (!playing && currentFight && frameIdx >= currentFight.frames.length - 1) frameIdx = 0;
   playing = !playing;
+  document.getElementById('btn-play').textContent = playing ? 'Pausar' : 'Repetir';
+  syncFrameToEngine(true);
 };
 document.getElementById('timeline').oninput = (e) => {
   frameIdx = Number(e.target.value);
   playing = false;
+  document.getElementById('btn-play').textContent = 'Repetir';
+  updateHud();
+  syncFrameToEngine(true);
 };
 document.getElementById('speed-tabs').querySelectorAll('button').forEach((b) => {
   b.onclick = () => {
     document.querySelectorAll('#speed-tabs button').forEach((x) => x.classList.remove('active'));
     b.classList.add('active');
     speed = Number(b.dataset.spd);
+    syncFrameToEngine(true);
   };
 });
 document.getElementById('btn-collab-arena').onclick = () => {

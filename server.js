@@ -247,9 +247,9 @@ const server = http.createServer(async (req, res) => {
           'Referrer-Policy': 'no-referrer'
         });
       }
-      if (slug === 'mundo' && rest.startsWith('engine-frame/')) {
+      if (rest.startsWith('engine-frame/') && proj.getEngineHtml) {
         const engineId = rest.slice('engine-frame/'.length);
-        const html = proj.getEngineHtml ? proj.getEngineHtml(engineId) : null;
+        const html = proj.getEngineHtml(engineId);
         if (!html) return send(res, 404, 'Motor no encontrado');
         return send(res, 200, html, 'text/html; charset=utf-8', {
           'Content-Security-Policy': "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:;",
