@@ -9,6 +9,7 @@
   },
   "scripts": {
     "start": "node server.js",
-    "test": "node scripts/verify.mjs"
+    "test": "node scripts/verify.mjs",
+    "patch:next": "node scripts/patch-next.mjs"
   }
 }

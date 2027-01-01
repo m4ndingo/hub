@@ -23,6 +23,17 @@ function renderTabs() {
   });
 }
 
+// The text never changes: the agent finds out by itself what has been accepted
+function renderReady() {
+  const box = document.getElementById('pt-ready');
+  const n = state.counts.accepted || 0;
+  box.hidden = !isAdminUnlocked() || !n;
+  if (box.hidden) return;
+  box.innerHTML = `<strong>${esc(t('pt_ready', { n }))}</strong> ${esc(t('pt_ready_how'))}
+    <div class="pt-cmd"><code>${esc(t('pt_phrase'))}</code><button class="btn sm primary">${esc(t('pt_copy'))}</button></div>`;
+  box.querySelector('button').onclick = () => copyText(t('pt_phrase'));
+}
+
 function renderList() {
   const items = state.entries.filter((e) => !filter || e.status === filter);
   list.innerHTML = items.map((e) => `
@@ -59,7 +70,6 @@ async function select(id) {
   if (selected !== id) return;
   if (!res.ok) { detail.innerHTML = `<p class="muted">${esc(data.error || t('pt_empty'))}</p>`; return; }
   const e = data.entry;
-  const applyCmd = `node ../hub-patch.mjs apply ${e.id} --sha ${e.sha256.slice(0, 16)}`;
   const admin = isAdminUnlocked();
   detail.innerHTML = `
     <div class="pt-row"><span class="badge mono">${esc(e.id)}</span>${badge(e.status)}${agentBadge(e.agent)}<small class="muted">${esc(t('pt_rev', { n: e.revision }))}</small></div>
@@ -78,13 +88,10 @@ async function select(id) {
       <button class="btn sm" data-set="merged">${esc(t('pt_do_merged'))}</button>
       <button class="btn sm danger" data-set="rejected">${esc(t('pt_do_reject'))}</button>
       <button class="btn sm ghost" data-del>${esc(t('eng_delete'))}</button>
-    </div>
-    <p class="muted">${esc(t('pt_apply'))}</p>
-    <div class="pt-cmd"><code>${esc(applyCmd)}</code><button class="btn sm" data-copy>${esc(t('pt_copy'))}</button></div>` : ''}
+    </div>` : ''}
     <div>${renderDiff(data.diff, e.files)}</div>`;
 
   if (!admin) return;
-  detail.querySelector('[data-copy]').onclick = () => copyText(applyCmd);
   detail.querySelectorAll('[data-set]').forEach((b) => {
     b.onclick = async () => {
       const status = b.dataset.set;
@@ -118,6 +125,7 @@ async function load() {
     return;
   }
   renderTabs();
+  renderReady();
   renderList();
   const id = state.entries.some((e) => e.id === selected) ? selected : state.entries[0]?.id;
   if (id) select(id);

@@ -1,5 +1,7 @@
 // Validation for source patches. Self-contained: it is inlined verbatim in the 1-file CLI.
 export const PATCH_STATUSES = ['pending', 'changes_requested', 'accepted', 'merged', 'rejected'];
+// Written by `apply`, read by the server to mark patches as merged. Contributors cannot touch it.
+export const PATCH_LEDGER = 'lib/applied-patches.json';
 export const PATCH_EDITABLE = ['pending', 'changes_requested'];
 export const PATCH_LIMITS = { maxDiffBytes: 256 * 1024, maxFiles: 60, maxText: 1500 };
 
@@ -148,6 +150,7 @@ export function validatePatch(input) {
     if (_PT_CTRL_RE.test(diff)) errors.push('The diff contains control characters.');
     parsed = parsePatch(diff);
     errors.push(...parsed.errors);
+    if (parsed.files.some((f) => f.path.toLowerCase() === PATCH_LEDGER)) errors.push(`"${PATCH_LEDGER}" is maintained by the Hub and cannot be part of a patch.`);
     if (parsed.files.length > PATCH_LIMITS.maxFiles) errors.push(`The patch touches ${parsed.files.length} files; the limit is ${PATCH_LIMITS.maxFiles}.`);
   }
 

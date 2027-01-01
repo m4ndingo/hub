@@ -51,8 +51,4 @@ node ../hub-patch.mjs submit
 The edit key is saved in `patch.key.json`; keep it private. Statuses: `pending` → `accepted` → `merged`, or `changes_requested` / `rejected` with a note (`show <id>`). If changes are requested, edit the code, run `draft` and `check` again, get approval and run `update`. Once accepted, a patch can no longer be edited.
 
 ## For the maintainer
-Review at `{{ORIGIN}}/patches/` with Admin mode on. Then, in your own clone:
-```bash
-node ../hub-patch.mjs apply pt-0001 --sha <checksum shown on the page>
-```
-It leaves the change staged on a new branch, without committing. Read `git diff --cached` **before** running `npm test`, because the tests run code from the patch. Commit, push and deploy as usual, and mark it as `merged`.
+Accept patches at `{{ORIGIN}}/patches/` with Admin mode on. In your clone, `npm run patch:next` brings in the next accepted one; `AGENTS.md` has the full steps. The patch is marked as `merged` by itself once it is deployed.

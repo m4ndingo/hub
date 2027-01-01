@@ -552,3 +552,5 @@ input[type="text"], textarea, select {
 .pt-diff .add { background: color-mix(in srgb, #22c55e 18%, transparent); }
 .pt-diff .del { background: color-mix(in srgb, #f43f5e 18%, transparent); }
 .pt-diff .hunk { color: var(--muted); background: var(--bg-soft); }
+.pt-note .pt-cmd { margin-top: 8px; }
+.pt-note .pt-cmd code { white-space: normal; }

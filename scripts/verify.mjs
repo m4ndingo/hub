@@ -430,10 +430,17 @@ try {
   assert.ok(failCli(['update'], contrib).includes('already reviewed'), 'Un parche aceptado no se puede cambiar');
   assert.ok(failCli(['apply', 'pt-0001', '--sha', pt1.entry.sha256], maint).includes('changed since you reviewed'));
   assert.ok(runNode(ptCli, ['apply', 'pt-0001', '--sha', pt2.entry.sha256.slice(0, 16)], maint).includes('not committed'));
+  git(maint, 'reset', '-q', '--hard'); git(maint, 'switch', '-q', 'main'); git(maint, 'branch', '-qD', 'patch/pt-0001-r2');
+  // Maintainer without arguments, through the npm script: finds the accepted patch by itself and records it
+  const next = () => execFileSync(process.execPath, [path.resolve('scripts/patch-next.mjs')], { cwd: maint, encoding: 'utf8', stdio: 'pipe', env: { ...process.env, HUB_ORIGIN: ORIGIN } });
+  assert.ok(next().includes('pt-0001'));
+  assert.deepEqual(JSON.parse(git(maint, 'show', ':lib/applied-patches.json')), { 'pt-0001': pt2.entry.sha256 });
   const normLf = (s) => s.replace(/\r\n/g, '\n');
   for (const f of ['a.txt', 'nuevo.js']) assert.equal(normLf(fs.readFileSync(path.join(maint, f), 'utf8')), normLf(fs.readFileSync(path.join(contrib, f), 'utf8')));
   // A patch that no longer fits leaves the maintainer's clone untouched
-  git(maint, 'reset', '-q', '--hard'); git(maint, 'switch', '-q', 'main'); git(maint, 'branch', '-qD', 'patch/pt-0001-r2');
+  git(maint, 'commit', '-qm', 'parche');
+  assert.ok(next().includes('No accepted patches'));
+  git(maint, 'switch', '-q', 'main'); git(maint, 'branch', '-qD', 'patch/pt-0001-r2');
   fs.writeFileSync(path.join(maint, 'a.txt'), 'otra cosa\n'); git(maint, 'commit', '-qam', 'divergencia');
   assert.ok(failCli(['apply', 'pt-0001'], maint).includes('does not apply cleanly'));
   assert.equal(git(maint, 'status', '--porcelain'), ''); assert.equal(git(maint, 'branch', '--show-current').trim(), 'main');
@@ -452,6 +459,7 @@ try {
     renombrado: 'diff --git a/a.js b/b.js\nsimilarity index 100%\nrename from a.js\nrename to b.js\n',
     'texto oculto': mk('ok.js', '@@ -0,0 +1 @@\n+a \u202e b\n'),
     secreto: mk('ok.js', `@@ -0,0 +1 @@\n+const k = 'hub_${'a1B2'.repeat(8)}';\n`),
+    registro: mk('lib/applied-patches.json'),
     vacio: ''
   })) assert.equal(validatePatch({ ...meta, diff }).ok, false, `Debe rechazar: ${why}`);
   assert.deepEqual(validatePatch({ ...meta, diff: mk('server.js') }).stats.flags, ['server-core']);

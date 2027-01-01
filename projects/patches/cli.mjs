@@ -120,31 +120,66 @@ async function cmdShow(id) {
   console.log(`\n${diff.split('\n').map((l) => l.replace(/\t/g, '    ')).map(safe).join('\n')}`);
 }
 
-// For the maintainer: leaves the change on its own branch, staged and not committed
-async function cmdApply(id, args) {
-  const { entry, diff, files } = await download(id);
-  const reviewed = flag(args, '--sha');
-  if (reviewed && !entry.sha256.startsWith(reviewed.toLowerCase())) throw new Error('The patch changed since you reviewed it. Open it again.');
+function readLedger(top) {
+  const file = path.join(top, PATCH_LEDGER);
+  return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {};
+}
+
+// For the maintainer: leaves the change on its own branch, staged and not committed.
+// Without an id it takes the oldest accepted patch that this clone does not have yet.
+async function cmdApply(args) {
   const top = tryGit('rev-parse', '--show-toplevel');
   if (!top) throw new Error('Run this inside your clone of the Hub repository.');
   if (tryGit('-C', top, 'status', '--porcelain', '--untracked-files=no')) throw new Error('You have uncommitted changes. Commit or stash them first.');
+  const from = tryGit('symbolic-ref', '--short', 'HEAD') || tryGit('rev-parse', 'HEAD');
+  if (args[0] && !args[0].startsWith('--')) return applyOne(top, from, await download(args[0]), flag(args, '--sha'));
+
+  const ledger = readLedger(top);
+  const { entries } = await api(`${API}?status=accepted`);
+  const queue = entries.filter((e) => ledger[e.id] !== e.sha256).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  if (!queue.length) return console.log('No accepted patches are waiting.');
+  const blocked = [];
+  for (const [i, { id }] of queue.entries()) {
+    try {
+      applyOne(top, from, await download(id));
+    } catch (err) {
+      blocked.push(err.message);
+      continue;
+    }
+    if (blocked.length) console.log(`\nSkipped:\n${blocked.join('\n')}`);
+    if (i + 1 < queue.length) console.log(`\n${queue.length - i - 1} more accepted after this one. Finish it on ${from}, then run this again.`);
+    return;
+  }
+  throw new Error(blocked.join('\n'));
+}
+
+function applyOne(top, from, { entry, diff, files }, reviewed = '') {
+  const { id } = entry;
+  if (reviewed ? !entry.sha256.startsWith(reviewed.toLowerCase()) : entry.status !== 'accepted') {
+    throw new Error(reviewed ? 'The patch changed since you reviewed it. Open it again.' : `${id} is not accepted (${safe(entry.status)}). Accept it at ${ORIGIN}/patches/ first.`);
+  }
+  if (files.some((f) => f.path.toLowerCase() === PATCH_LEDGER)) throw new Error(`${id} touches ${PATCH_LEDGER}.`);
+  const branch = `patch/${id}-r${entry.revision}`;
+  if (tryGit('-C', top, 'rev-parse', '--verify', `refs/heads/${branch}`)) throw new Error(`${id} is already on branch ${branch}. Finish it or delete that branch.`);
   const file = path.join(git('rev-parse', '--absolute-git-dir').trim(), `${id}.patch`);
   fs.writeFileSync(file, diff);
-  const from = tryGit('symbolic-ref', '--short', 'HEAD') || tryGit('rev-parse', 'HEAD');
-  const branch = `patch/${id}-r${entry.revision}`;
   git('-C', top, 'switch', '-c', branch);
   try {
     git('-C', top, 'apply', '--index', '--3way', file);
+    const ledger = path.join(top, PATCH_LEDGER);
+    fs.mkdirSync(path.dirname(ledger), { recursive: true });
+    fs.writeFileSync(ledger, `${JSON.stringify({ ...readLedger(top), [id]: entry.sha256 }, null, 2)}\n`);
+    git('-C', top, 'add', '--', PATCH_LEDGER);
   } catch (err) {
     git('-C', top, 'reset', '--hard', '--quiet', 'HEAD');
     git('-C', top, 'switch', '--quiet', from);
     git('-C', top, 'branch', '-D', branch);
-    throw new Error(`${id} does not apply cleanly on this commit; your clone is as it was. Ask the author to redo it on the latest version.\n${String(err.stderr || '').trim()}`);
+    throw new Error(`${id} does not apply cleanly on this commit; your clone is as it was. Ask the author to redo it on the latest version.\n${String(err.stderr || err.message || '').trim()}`);
   } finally {
     fs.rmSync(file, { force: true });
   }
-  console.log(`${id} applied on branch ${branch} (${files.length} files, staged, not committed).`);
-  if (entry.flags.length) console.log(`Look closely at: ${entry.flags.join(', ')}`);
+  console.log(`${id} "${safe(entry.title)}" applied on branch ${branch} (${files.length} files, staged, not committed).`);
+  if (entry.flags.length) console.log(`Look closely at: ${entry.flags.map(safe).join(', ')}`);
   console.log('1. Read it:    git diff --cached\n2. Only then:  npm test   (tests run code from the patch)\n3. Keep it:    git commit');
   console.log(`To discard it: git reset --hard && git switch ${from} && git branch -D ${branch}`);
 }
@@ -164,8 +199,8 @@ try {
   else if (cmd === 'withdraw') await cmdWithdraw(args[0]);
   else if (cmd === 'list') await cmdList(args);
   else if (cmd === 'show') await cmdShow(args[0]);
-  else if (cmd === 'apply') await cmdApply(args[0], args);
-  else console.log('Contribute: draft [patch.json] [--base <commit>] | check | submit | update | withdraw\nRead:       list [--status pending] | show <id>\nMaintainer: apply <id> [--sha <reviewed sha256>]');
+  else if (cmd === 'apply') await cmdApply(args);
+  else console.log('Contribute: draft [patch.json] [--base <commit>] | check | submit | update | withdraw\nRead:       list [--status pending] | show <id>\nMaintainer: apply   (next accepted patch)  |  apply <id> [--sha <reviewed sha256>]');
 } catch (err) {
   console.error('Error:', err.message);
   process.exit(1);
