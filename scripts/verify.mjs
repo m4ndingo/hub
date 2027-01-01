@@ -6,6 +6,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+// Avoid stale keep-alive sockets in Node 24 undici across synchronous execFileSync pauses
+const _origFetch = globalThis.fetch;
+globalThis.fetch = (url, opts = {}) => _origFetch(url, { ...opts, headers: { connection: 'close', ...(opts.headers || {}) } });
 const ROOT = path.resolve(__dirname, '..');
 const PORT = 18089;
 const ORIGIN = `http://127.0.0.1:${PORT}`;
