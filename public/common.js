@@ -55,14 +55,15 @@ function injectThemeCss(css) {
   let style = document.getElementById('hub-live-theme');
   if (!css) {
     if (style) style.remove();
-    return;
+  } else {
+    if (!style) {
+      style = document.createElement('style');
+      style.id = 'hub-live-theme';
+      document.head.appendChild(style);
+    }
+    style.textContent = css;
   }
-  if (!style) {
-    style = document.createElement('style');
-    style.id = 'hub-live-theme';
-    document.head.appendChild(style);
-  }
-  style.textContent = css;
+  window.dispatchEvent(new Event('hub:theme'));
 }
 
 export function getThemePreference() {
@@ -274,6 +275,39 @@ export function agentBadge(agent) {
   return `<span class="badge" style="border-color:${color}55;color:${color}">${esc(raw)}</span>`;
 }
 
+const ENGINE_THEME_VARS = { bg: '--bg', card: '--bg-card', text: '--text', muted: '--muted', accent: '--accent' };
+let colorCtx = null;
+
+// Resolve any CSS color to what canvas reports ("#rrggbb" when opaque) so WebGL engines can parse it.
+function normalizeColor(value, fallback) {
+  colorCtx ||= document.createElement('canvas').getContext('2d');
+  colorCtx.fillStyle = fallback;
+  colorCtx.fillStyle = value;
+  return colorCtx.fillStyle;
+}
+
+// What a sandboxed engine cannot find out by itself: language, active theme and the
+// areas of its iframe (CSS px) that the Hub covers with its own controls.
+function buildEngineContext(frameEl) {
+  const css = getComputedStyle(document.documentElement);
+  const theme = {};
+  for (const [name, cssVar] of Object.entries(ENGINE_THEME_VARS)) {
+    theme[name] = normalizeColor(css.getPropertyValue(cssVar).trim(), '#000000');
+  }
+  const reserved = [];
+  const overlay = frameEl.parentElement?.querySelector('.stage-overlay');
+  const f = frameEl.getBoundingClientRect();
+  const o = overlay?.getBoundingClientRect();
+  if (o && o.width && o.height && f.width && f.height) {
+    const x = Math.max(0, Math.floor(o.left - f.left));
+    const y = Math.max(0, Math.floor(o.top - f.top));
+    const w = Math.min(Math.ceil(f.width), Math.ceil(o.right - f.left)) - x;
+    const h = Math.min(Math.ceil(f.height), Math.ceil(o.bottom - f.top)) - y;
+    if (w > 0 && h > 0) reserved.push({ x, y, w, h });
+  }
+  return { v: 1, lang: getLang(), theme, reserved };
+}
+
 export function createEngineController({
   slug,
   projectName,
@@ -293,9 +327,33 @@ export function createEngineController({
   let defaultEngineId = '';
   let activeEngineId = '';
   let ready = false;
+  let lastContext = '';
+  let contextQueued = false;
 
   function post(msg) {
-    if (frameEl?.contentWindow) frameEl.contentWindow.postMessage(msg, '*');
+    if (!frameEl?.contentWindow) return;
+    // Every full-state message carries the Hub context; engines that do not know it just ignore it.
+    if (/:(state|fight)$/.test(msg.type)) {
+      const hub = buildEngineContext(frameEl);
+      lastContext = JSON.stringify(hub);
+      msg = { ...msg, hub };
+    }
+    frameEl.contentWindow.postMessage(msg, '*');
+  }
+
+  // Theme or layout changes go in their own message: resending the state would restart arena replays.
+  function queueContext() {
+    if (contextQueued) return;
+    contextQueued = true;
+    requestAnimationFrame(() => {
+      contextQueued = false;
+      if (!ready || !frameEl?.contentWindow) return;
+      const hub = buildEngineContext(frameEl);
+      const key = JSON.stringify(hub);
+      if (key === lastContext) return;
+      lastContext = key;
+      frameEl.contentWindow.postMessage({ type: 'hub:context', hub }, '*');
+    });
   }
 
   function renderSelect() {
@@ -483,6 +541,14 @@ export function createEngineController({
     }
     if (onMessage) onMessage(msg);
   });
+
+  if (frameEl) {
+    window.addEventListener('hub:theme', queueContext);
+    const observer = new ResizeObserver(queueContext);
+    observer.observe(frameEl);
+    const overlay = frameEl.parentElement?.querySelector('.stage-overlay');
+    if (overlay) observer.observe(overlay);
+  }
 
   if (selectEl) selectEl.onchange = () => mount(selectEl.value, true);
   if (collabBtnEl) collabBtnEl.onclick = () => openCollab(activeEngineId);

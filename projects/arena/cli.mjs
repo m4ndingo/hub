@@ -297,13 +297,15 @@ iframe{flex:1;border:0;width:100%}</style></head><body>
 <iframe id="f" sandbox="allow-scripts" src="/engine.html"></iframe>
 <script>
 const snap = ${JSON.stringify(snap)};
+// Same \`hub\` context the live page sends. Open /?lang=en to preview the other language.
+const hub = { v: 1, lang: new URLSearchParams(location.search).get('lang') === 'en' ? 'en' : 'es', theme: { bg: '#0b0e14', card: '#161d2b', text: '#eef2f9', muted: '#93a1ba', accent: '#38bdf8' }, reserved: [] };
 const frame = document.getElementById('f'), tl = document.getElementById('tl'), bp = document.getElementById('bp');
 let idx = 0, playing = true, last = 0, acc = 0, ready = false;
 window.addEventListener('message', (e) => {
   if (e.source !== frame.contentWindow || !e.data) return;
   if (e.data.type === 'arena:ready') {
     ready = true;
-    frame.contentWindow.postMessage({ type: 'arena:fight', ...snap }, '*');
+    frame.contentWindow.postMessage({ type: 'arena:fight', ...snap, hub }, '*');
   } else if (e.data.type === 'arena:stats') {
     document.getElementById('info').textContent = e.data.fps + ' FPS · frame ' + idx;
   }

@@ -461,7 +461,8 @@ const server = http.createServer(async (req, res) => {
   } finally {
     const elapsed = performance.now() - t0;
     const key = (req.url || '/').split('?')[0].replace(/\/[a-f0-9]{8,}$/i, '/:id');
-    recordMetric(key, elapsed, statusLogged);
+    // Open Meta-Hub tabs poll this route; counting it would make the telemetry measure itself.
+    if (key !== '/api/p/metahub/telemetry' || statusLogged >= 500) recordMetric(key, elapsed, statusLogged);
   }
 });
 

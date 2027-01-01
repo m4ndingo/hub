@@ -205,13 +205,8 @@ async function uploadProposalJson(text) {
   return data;
 }
 
-async function loadMeta(preferredEngineId = null) {
-  const res = await fetch(`/api/p/metahub/state?lang=${encodeURIComponent(getLang())}`);
-  metaState = await res.json();
-  const tel = metaState.telemetry || {};
-  document.getElementById('meta-count').textContent = t('meta_count', { n: (metaState.entries || []).length });
-  engineCtrl.syncList(metaState.engines, metaState.defaultEngineId, preferredEngineId);
-
+function renderTelemetry() {
+  const tel = metaState?.telemetry || {};
   document.getElementById('telemetry-grid').innerHTML = `
     <div class="stat-tile"><small>${esc(t('meta_stat_rss'))}</small><strong>${tel.memoryMb?.rss ?? '—'} MB</strong></div>
     <div class="stat-tile"><small>${esc(t('meta_stat_lat'))}</small><strong>${tel.avgLatencyMs ?? '—'} / ${tel.p95LatencyMs ?? '—'} ms</strong></div>
@@ -220,8 +215,41 @@ async function loadMeta(preferredEngineId = null) {
     <div class="stat-tile"><small>${esc(t('meta_stat_entries'))}</small><strong>${tel.totalEntries ?? 0}</strong></div>
     <div class="stat-tile"><small>${esc(t('meta_stat_runtime'))}</small><strong>${esc(tel.nodeVersion || 'Node')}</strong></div>
   `;
-
   document.getElementById('assets-summary').textContent = t('meta_assets_summary', { n: Object.keys(tel.assetSizes || {}).length });
+}
+
+// Keep the "live" figures live, without downloading every proposal and only while someone is looking.
+const TELEMETRY_MS = 15_000;
+let telemetryAt = 0;
+let telemetryBusy = false;
+async function refreshTelemetry() {
+  if (document.hidden || telemetryBusy || !metaState || Date.now() - telemetryAt < TELEMETRY_MS / 2) return;
+  telemetryBusy = true;
+  try {
+    const res = await fetch('/api/p/metahub/telemetry');
+    const data = await res.json();
+    if (res.ok && data.telemetry) {
+      metaState.telemetry = data.telemetry;
+      renderTelemetry();
+      sendMetaEngineState();
+    }
+  } catch {
+    // Offline or restarting: keep the last figures and try again on the next tick.
+  } finally {
+    telemetryAt = Date.now();
+    telemetryBusy = false;
+  }
+}
+setInterval(refreshTelemetry, TELEMETRY_MS);
+document.addEventListener('visibilitychange', refreshTelemetry);
+
+async function loadMeta(preferredEngineId = null) {
+  const res = await fetch(`/api/p/metahub/state?lang=${encodeURIComponent(getLang())}`);
+  metaState = await res.json();
+  telemetryAt = Date.now();
+  document.getElementById('meta-count').textContent = t('meta_count', { n: (metaState.entries || []).length });
+  engineCtrl.syncList(metaState.engines, metaState.defaultEngineId, preferredEngineId);
+  renderTelemetry();
   updateResetBtn();
   renderProposals();
   sendMetaEngineState();

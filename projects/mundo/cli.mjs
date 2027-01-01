@@ -299,9 +299,11 @@ iframe{flex:1;border:0;width:100%}</style></head><body>
 <iframe id="f" sandbox="allow-scripts" src="/engine.html"></iframe>
 <script>
 const parcels = ${JSON.stringify(parcels)};
+// Same \`hub\` context the live page sends. Open /?lang=en to preview the other language.
+const hub = { v: 1, lang: new URLSearchParams(location.search).get('lang') === 'en' ? 'en' : 'es', theme: { bg: '#0b0e14', card: '#161d2b', text: '#eef2f9', muted: '#93a1ba', accent: '#38bdf8' }, reserved: [] };
 const frame = document.getElementById('f');
 let timeMode = 'day', selectedCoord = { x: 0, y: 0 };
-function sendState(){ frame.contentWindow.postMessage({ type: 'mundo:state', parcels, selectedCoord, timeMode }, '*'); }
+function sendState(){ frame.contentWindow.postMessage({ type: 'mundo:state', parcels, selectedCoord, timeMode, hub }, '*'); }
 function setMode(m){ timeMode = m; sendState(); }
 window.addEventListener('message', (e) => {
   if (e.source !== frame.contentWindow || !e.data) return;

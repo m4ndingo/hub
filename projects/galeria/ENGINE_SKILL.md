@@ -32,6 +32,11 @@ node cli.mjs engine-pull
    window.parent.postMessage({ type: 'galeria:select', id }, '*');
    ```
 4. (Optional) Emit `{ type: 'galeria:stats', fps }` every ~700 ms.
+5. **Hub context (optional):** `galeria:state` also carries `hub: { v: 1, lang: 'en' | 'es', theme: { bg, card, text, muted, accent }, reserved: [{ x, y, w, h }] }`.
+   - `lang`: language picked in the Hub. Prefer it over `navigator.language`.
+   - `theme`: active theme colors (`#rrggbb` when opaque).
+   - `reserved`: areas of your iframe (CSS px) covered by Hub controls. Keep labels and buttons out of them.
+   - When the theme or layout changes you receive `{ type: 'hub:context', hub }` on its own. Treat `hub` as optional: older previews do not send it.
 
 ## Step 2: Preview locally, validate, and publish
 ```bash

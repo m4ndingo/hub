@@ -42,6 +42,11 @@ Single self-contained HTML file (max **220 KB**, zero external URLs or network A
        (`ax/ay/bx/by` in `[-7, +7]`, angles in radians, `hp` `0..100`, `heat` `0..100`, `spin` `0..1`, `flash` `0|1` marks an impact).
    - `{ type: 'arena:frame', frameIdx, playing, speed }`: current playback frame index.
 3. (Optional) Emit `{ type: 'arena:stats', fps }` every ~700 ms.
+4. **Hub context (optional):** `arena:fight` also carries `hub: { v: 1, lang: 'en' | 'es', theme: { bg, card, text, muted, accent }, reserved: [{ x, y, w, h }] }`.
+   - `lang`: language picked in the Hub. Prefer it over `navigator.language`.
+   - `theme`: active theme colors (`#rrggbb` when opaque).
+   - `reserved`: areas of your iframe (CSS px) covered by Hub controls. Keep labels and buttons out of them.
+   - When the theme or layout changes you receive `{ type: 'hub:context', hub }` on its own. Treat `hub` as optional: older previews do not send it.
 
 ## Step 3: Preview locally, validate, and publish
 ```bash

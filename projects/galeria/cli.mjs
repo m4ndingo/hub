@@ -210,14 +210,16 @@ async function cmdEnginePreview(htmlPath = 'engine.html', portStr = '4179') {
 <iframe id="f" sandbox="allow-scripts" src="/engine.html"></iframe>
 <script>
 const snap = ${JSON.stringify(snap)};
+// Same \`hub\` context the live page sends. Open /?lang=en to preview the other language.
+const hub = { v: 1, lang: new URLSearchParams(location.search).get('lang') === 'en' ? 'en' : 'es', theme: { bg: '#0b0e14', card: '#161d2b', text: '#eef2f9', muted: '#93a1ba', accent: '#38bdf8' }, reserved: [] };
 const frame = document.getElementById('f');
 window.addEventListener('message', (e) => {
   if (e.source !== frame.contentWindow || !e.data) return;
-  if (e.data.type === 'galeria:ready') frame.contentWindow.postMessage({ type: 'galeria:state', ...snap }, '*');
+  if (e.data.type === 'galeria:ready') frame.contentWindow.postMessage({ type: 'galeria:state', ...snap, hub }, '*');
   if (e.data.type === 'galeria:select') {
     snap.activeId = e.data.id;
     document.getElementById('sel').textContent = 'Seleccionada: ' + e.data.id;
-    frame.contentWindow.postMessage({ type: 'galeria:state', ...snap }, '*');
+    frame.contentWindow.postMessage({ type: 'galeria:state', ...snap, hub }, '*');
   }
 });
 </script></body></html>`;

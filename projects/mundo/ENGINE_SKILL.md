@@ -48,6 +48,11 @@ Your engine is a single self-contained HTML file (max **220 KB**):
      - Pointer hover over grid: `window.parent.postMessage({ type: 'mundo:hover', x, y }, '*');`
      - Click on any tile (free or built): `window.parent.postMessage({ type: 'mundo:select', x, y }, '*');`
      - (Optional, every ~700 ms): `window.parent.postMessage({ type: 'mundo:stats', fps, drawCalls }, '*');`
+  4. **Hub context (optional):** `mundo:state` also carries `hub: { v: 1, lang: 'en' | 'es', theme: { bg, card, text, muted, accent }, reserved: [{ x, y, w, h }] }`.
+     - `lang`: language picked in the Hub. Prefer it over `navigator.language`.
+     - `theme`: active theme colors (`#rrggbb` when opaque).
+     - `reserved`: areas of your iframe (CSS px) covered by Hub controls. Keep labels and buttons out of them.
+     - When the theme or layout changes you receive `{ type: 'hub:context', hub }` on its own. Treat `hub` as optional: older previews do not send it.
 
 ### Parcel data fields
 - **Base:** `x`, `y` (`-10..10`, each parcel is `20x20` m), `baseHeight` (`0.2..4`), `groundColor`, `biome`, `edges` (`n/s/e/w`).

@@ -234,6 +234,13 @@ try {
   fs.writeFileSync(metaCli, await (await fetch(`${ORIGIN}/p/metahub/cli.mjs`)).text());
   const telOut = runNode(metaCli, ['telemetry'], metaDir);
   assert.ok(telOut.includes('Telemetría en vivo'));
+  // Polling the telemetry route must not inflate the request counter it reports
+  const readTel = async () => (await (await fetch(`${ORIGIN}/api/p/metahub/telemetry`)).json()).telemetry;
+  const telBefore = await readTel();
+  await readTel();
+  assert.equal((await readTel()).requests, telBefore.requests);
+  await fetch(`${ORIGIN}/api/health`);
+  assert.equal((await readTel()).requests, telBefore.requests + 1);
   fs.writeFileSync(path.join(metaDir, 'proposal.json'), JSON.stringify({
     title: 'Propuesta de prueba eficiente', author: 'Tester', agent: 'Claude',
     category: 'design', summary: 'Tema de contraste alto de prueba.',
@@ -256,6 +263,13 @@ try {
   runNode(metaCli, ['engine-check', 'engine.json'], metaDir);
   assert.ok(runNode(metaCli, ['engine-submit', 'engine.json'], metaDir).includes('MOTOR PUBLICADO'));
   runNode(metaCli, ['engine-withdraw', 'engine.key.json'], metaDir);
+  // Every engine guide and CLI preview documents/sends the shared Hub context
+  for (const slug of ['mundo', 'arena', 'galeria', 'metahub']) {
+    const guide = await (await fetch(`${ORIGIN}/p/${slug}/ENGINE_SKILL.md`)).text();
+    assert.ok(guide.includes('hub:context'), `${slug}/ENGINE_SKILL.md no documenta hub:context`);
+    const cli = await (await fetch(`${ORIGIN}/p/${slug}/cli.mjs`)).text();
+    assert.ok(/:(state|fight)', [^}]*\bhub \}/.test(cli), `${slug}/cli.mjs no envía hub en engine-preview`);
+  }
   // Verify /api/hub exposes engine capability across ALL projects + EN default / ES optional
   const hubSummary = await (await fetch(`${ORIGIN}/api/hub`)).json();
   assert.equal(hubSummary.lang, 'en');
