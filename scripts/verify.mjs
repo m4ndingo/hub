@@ -47,6 +47,7 @@ try {
   // Check HTML pages, SKILL.md, cli.mjs
   for (const route of [
     '/', '/i18n.js', '/api/hub', '/api/hub?lang=es',
+    '/patches/', '/patches/SKILL.md', '/patches/cli.mjs', '/api/patches',
     '/feedback/', '/feedback/SKILL.md', '/feedback/cli.mjs', '/api/feedback',
     '/p/mundo/', '/p/mundo/SKILL.md', '/p/mundo/ENGINE_SKILL.md', '/p/mundo/cli.mjs',
     '/p/arena/', '/p/arena/SKILL.md', '/p/arena/ENGINE_SKILL.md', '/p/arena/cli.mjs',
@@ -370,6 +371,80 @@ try {
   assert.equal((await (await fetch(`${ORIGIN}/api/feedback`)).json()).entries.length, 1);
   runNode(fbCli, ['withdraw', fbKeyPath], fbDir);
   console.log('8. Hub Feedback verificado (CLI compartido, privacidad, idempotencia, duplicados, ciclo, reapertura y fusión Admin)');
+
+  // Test HUB PATCHES: contributor without permissions -> maintainer review -> apply in another clone
+  const ptDir = path.join(tmpCli, 'patches');
+  const origin = path.join(ptDir, 'origin'), contrib = path.join(ptDir, 'contrib'), maint = path.join(ptDir, 'maint');
+  fs.mkdirSync(origin, { recursive: true });
+  const ptCli = path.join(ptDir, 'hub-patch.mjs');
+  fs.writeFileSync(ptCli, await (await fetch(`${ORIGIN}/patches/cli.mjs`)).text());
+  const git = (cwd, ...a) => execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', ...a], { cwd, encoding: 'utf8', stdio: 'pipe' });
+  git(origin, 'init', '-q', '-b', 'main');
+  fs.writeFileSync(path.join(origin, 'a.txt'), 'uno\ndos\ntres\n');
+  git(origin, 'add', '.'); git(origin, 'commit', '-qm', 'base');
+  git(ptDir, 'clone', '-q', origin, contrib); git(ptDir, 'clone', '-q', origin, maint);
+  const failCli = (args, cwd) => { try { runNode(ptCli, args, cwd); } catch (e) { return String(e.stderr); } throw new Error(`Debía fallar: ${args.join(' ')}`); };
+  const setDraft = (extra) => {
+    const f = path.join(contrib, 'patch.json');
+    fs.writeFileSync(f, JSON.stringify({ ...JSON.parse(fs.readFileSync(f, 'utf8')), ...extra }));
+  };
+  fs.writeFileSync(path.join(contrib, 'a.txt'), 'uno\nDOS\n-- linea rara\ntres');
+  fs.writeFileSync(path.join(contrib, 'nuevo.js'), 'export const x = 1;\n');
+  assert.ok(runNode(ptCli, ['draft'], contrib).includes('NOT included'));
+  git(contrib, 'add', 'nuevo.js');
+  runNode(ptCli, ['draft'], contrib);
+  setDraft({ title: 'Cambio de prueba', summary: 'Cambia dos líneas y añade un módulo.', testing: 'npm test', author: 'Tester', agent: 'Claude' });
+  assert.ok(runNode(ptCli, ['check'], contrib).includes('2 files'));
+  assert.ok(runNode(ptCli, ['submit'], contrib).includes('SENT FOR REVIEW'));
+  assert.ok(failCli(['submit'], contrib).includes('already exists'));
+  const ptGet = async () => (await (await fetch(`${ORIGIN}/api/patches/pt-0001`)).json());
+  const ptStatus = (body, key = 'secret-admin-test') => fetch(`${ORIGIN}/api/patches/pt-0001/status`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` }, body: JSON.stringify(body)
+  });
+  const pt1 = await ptGet();
+  const ptKey = JSON.parse(fs.readFileSync(path.join(contrib, 'patch.key.json'), 'utf8')).key;
+  assert.equal(pt1.entry.keyHash, undefined);
+  assert.equal((await ptStatus({ status: 'accepted', sha256: pt1.entry.sha256 }, ptKey)).status, 401, 'El autor no puede aceptar su propio parche');
+  assert.equal((await ptStatus({ status: 'changes_requested', sha256: pt1.entry.sha256 })).status, 400, 'Pedir cambios exige un motivo');
+  assert.equal((await ptStatus({ status: 'changes_requested', note: 'Falta otra línea', sha256: pt1.entry.sha256 })).status, 200);
+  fs.appendFileSync(path.join(contrib, 'nuevo.js'), 'export const y = 2;\n');
+  runNode(ptCli, ['draft'], contrib);
+  assert.ok(runNode(ptCli, ['update'], contrib).includes('revision 2'));
+  assert.equal((await ptStatus({ status: 'accepted', sha256: pt1.entry.sha256 })).status, 409, 'No se acepta un diff distinto del revisado');
+  const pt2 = await ptGet();
+  assert.equal((await ptStatus({ status: 'accepted', sha256: pt2.entry.sha256 })).status, 200);
+  assert.ok(failCli(['update'], contrib).includes('already reviewed'), 'Un parche aceptado no se puede cambiar');
+  assert.ok(failCli(['apply', 'pt-0001', '--sha', pt1.entry.sha256], maint).includes('changed since you reviewed'));
+  assert.ok(runNode(ptCli, ['apply', 'pt-0001', '--sha', pt2.entry.sha256.slice(0, 16)], maint).includes('not committed'));
+  for (const f of ['a.txt', 'nuevo.js']) assert.equal(fs.readFileSync(path.join(maint, f), 'utf8'), fs.readFileSync(path.join(contrib, f), 'utf8'));
+  // A patch that no longer fits leaves the maintainer's clone untouched
+  git(maint, 'reset', '-q', '--hard'); git(maint, 'switch', '-q', 'main'); git(maint, 'branch', '-qD', 'patch/pt-0001-r2');
+  fs.writeFileSync(path.join(maint, 'a.txt'), 'otra cosa\n'); git(maint, 'commit', '-qam', 'divergencia');
+  assert.ok(failCli(['apply', 'pt-0001'], maint).includes('does not apply cleanly'));
+  assert.equal(git(maint, 'status', '--porcelain'), ''); assert.equal(git(maint, 'branch', '--show-current').trim(), 'main');
+  // Diffs that hide something or reach outside the repository are refused
+  const meta = { title: 'Parche malicioso', summary: 'Un resumen suficientemente largo.', testing: 'ninguna', base: 'a'.repeat(40) };
+  const mk = (p, body = '@@ -0,0 +1 @@\n+x\n', mode = '100644') => `diff --git a/${p} b/${p}\nnew file mode ${mode}\n--- /dev/null\n+++ b/${p}\n${body}`;
+  const { validatePatch } = await import('../shared/patch-validate.js');
+  assert.ok(validatePatch({ ...meta, diff: mk('ok.js') }).ok);
+  for (const [why, diff] of Object.entries({
+    'ruta superior': mk('../fuera.js'), 'ruta .git': mk('.git/hooks/pre-commit'), 'ruta .GIT': mk('x/.GIT/config'), 'ruta absoluta': mk('/etc/passwd'),
+    symlink: mk('l', undefined, '120000'), submodulo: mk('s', undefined, '160000'),
+    'cabecera distinta': mk('ok.js').replace('+++ b/ok.js', '+++ b/otro.js'),
+    'contenido fuera de bloque': `${mk('ok.js')}--- a/server.js\n+++ b/server.js\n@@ -1 +1 @@\n-a\n+b\n`,
+    'bloque truncado': mk('ok.js', '@@ -0,0 +1,5 @@\n+x\n'),
+    binario: 'diff --git a/i.png b/i.png\nnew file mode 100644\nindex 0000000..1111111\nBinary files /dev/null and b/i.png differ\n',
+    renombrado: 'diff --git a/a.js b/b.js\nsimilarity index 100%\nrename from a.js\nrename to b.js\n',
+    'texto oculto': mk('ok.js', '@@ -0,0 +1 @@\n+a \u202e b\n'),
+    secreto: mk('ok.js', `@@ -0,0 +1 @@\n+const k = 'hub_${'a1B2'.repeat(8)}';\n`),
+    vacio: ''
+  })) assert.equal(validatePatch({ ...meta, diff }).ok, false, `Debe rechazar: ${why}`);
+  assert.deepEqual(validatePatch({ ...meta, diff: mk('server.js') }).stats.flags, ['server-core']);
+  const rawPt = await fetch(`${ORIGIN}/api/patches/pt-0001/raw`);
+  assert.ok(rawPt.headers.get('content-type').startsWith('text/plain') && rawPt.headers.get('content-disposition').startsWith('attachment'));
+  runNode(ptCli, ['withdraw'], contrib);
+  assert.equal((await fetch(`${ORIGIN}/api/patches/pt-0001`)).status, 404);
+  console.log('9. Hub Patches verificado (envío sin permisos, revisión ligada al diff, aplicación limpia y diffs peligrosos)');
 
   console.log('\nTODOS LOS TESTS PASARON CORRECTAMENTE.');
 } finally {

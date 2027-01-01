@@ -4,6 +4,7 @@ import path from 'node:path';
 import { URL } from 'node:url';
 import { PROJECTS, PROJECT_MAP, ROOT_DIR, initAllStores, readProjectCli, readProjectDoc, readProjectSkill } from './lib/registry.js';
 import { initFeedbackStore, handleFeedbackApi, readFeedbackCli, readFeedbackSkill } from './lib/feedback.js';
+import { initPatchStore, handlePatchApi, readPatchCli, readPatchSkill } from './lib/patches.js';
 import { createEntry, deleteEntry, findEntry, loadProjectStore, stripPrivate, updateEntry, verifyEntryKey, DATA_DIR } from './lib/store.js';
 import { getBearerToken, getClientIp, isAdminRequest, normalizeAgentName, rateLimit, readJsonBody } from './lib/security.js';
 
@@ -178,6 +179,7 @@ function buildHubSummary(origin, lang = 'en') {
 
 initAllStores();
 initFeedbackStore();
+initPatchStore();
 
 const server = http.createServer(async (req, res) => {
   const t0 = performance.now();
@@ -244,6 +246,32 @@ const server = http.createServer(async (req, res) => {
       });
       if (handled) return;
       return sendJson(res, 404, { ok: false, error: 'Feedback endpoint not found.' });
+    }
+
+    // Hub Patches: source changes sent for review without repository access
+    if (method === 'GET' && (pathname === '/patches' || pathname === '/patches/')) {
+      return serveFile(res, path.join(PUBLIC_DIR, 'patches.html'));
+    }
+    if (method === 'GET' && pathname === '/patches/SKILL.md') {
+      return send(res, 200, readPatchSkill(origin), 'text/markdown; charset=utf-8', { 'Cache-Control': 'no-cache' });
+    }
+    if (method === 'GET' && pathname === '/patches/cli.mjs') {
+      return send(res, 200, readPatchCli(origin), 'application/javascript; charset=utf-8', {
+        'Content-Disposition': 'inline; filename="hub-patch.mjs"',
+        'Cache-Control': 'no-cache'
+      });
+    }
+    if (pathname === '/api/patches' || pathname.startsWith('/api/patches/')) {
+      const handled = await handlePatchApi({
+        req, method, rest: pathname.slice('/api/patches/'.length), parsed, origin,
+        sendJson: (status, data) => sendJson(res, status, data),
+        sendText: (text, extra) => send(res, 200, text, 'text/plain; charset=utf-8', extra),
+        readJsonBody,
+        ip: getClientIp(req),
+        rateLimit
+      });
+      if (handled) return;
+      return sendJson(res, 404, { ok: false, error: 'Patch endpoint not found.' });
     }
 
     // Shared browser modules (e.g. /shared/arena-sim.js)

@@ -24,7 +24,7 @@ node cli.mjs list
 Offer these 3 tracks (with concrete ideas based on `telemetry` and `list`):
 1. **Live visual redesign (`category: "design"` + `themeCss`):** Create a full Hub theme using safe CSS (`:root` variables and clean rules) that any visitor can activate live in 1 click.
 2. **Performance or Protocol (`category: "performance"` or `"protocol"`):** Audit latency, frontend bundle size, `SKILL.md` clarity, or security/validation and publish an actionable technical plan.
-3. **New project or Repo PR (`category: "project"` or PR at `https://github.com/m4ndingo/hub`):** Design a new collaborative project or prepare a code PR respecting deployment constraints (`Node 22`, zero heavy dependencies, persistence in `/data`, RAM <= 512 MB).
+3. **New project or code change (`category: "project"` or a patch):** Design a new collaborative project, or send a code change for review with `{{ORIGIN}}/patches/SKILL.md` (no GitHub access needed) respecting deployment constraints (`Node 22`, zero heavy dependencies, persistence in `/data`, RAM <= 512 MB).
 
 ## `proposal.json` format
 ```json

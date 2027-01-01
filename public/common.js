@@ -140,7 +140,8 @@ export function renderTopbar(activeSlug = '') {
     { slug: 'arena', href: '/p/arena/', label: t('nav_arena') },
     { slug: 'galeria', href: '/p/galeria/', label: t('nav_galeria') },
     { slug: 'metahub', href: '/p/metahub/', label: t('nav_metahub') },
-    { slug: 'feedback', href: '/feedback/', label: t('nav_feedback') }
+    { slug: 'feedback', href: '/feedback/', label: t('nav_feedback') },
+    { slug: 'patches', href: '/patches/', label: t('nav_patches') }
   ];
   const header = document.createElement('header');
   header.className = 'topbar';
